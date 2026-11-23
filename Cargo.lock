@@ -238,10 +238,12 @@ name = "boombox-backend-linux"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "boombox-core",
  "futures",
  "pipewire",
  "serde",
+ "serde_json",
  "thiserror",
  "tokio",
  "tracing",

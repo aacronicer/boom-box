@@ -1,1 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Boom Box Linux backend.
+//!
+//! - [`mpris`]: now-playing info and media control for desktop apps over MPRIS (D-Bus).
+//!
+//! - [`PipeWireBackend`] (default `pipewire` feature): devices, streams, routing
+//!   and volume through PipeWire, with [`mpris::MediaSessions`] merged into streams.
+//! - [`graph`] / [`diff`]: the pure graph model and event diffing, testable
+//!   without libpipewire.
+
+pub mod diff;
+pub mod graph;
+pub mod mpris;
+#[cfg(feature = "pipewire")]
+mod pipewire_backend;
+#[cfg(feature = "pipewire")]
+mod pw_thread;
+
+#[cfg(feature = "pipewire")]
+pub use pipewire_backend::PipeWireBackend;

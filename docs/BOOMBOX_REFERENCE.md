@@ -165,16 +165,27 @@ The core watches devices and apps, keeps a routing table and enforces it through
 
 All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **1**.
 
-**Discovery.** The core advertises an mDNS service (`_boombox._tcp`) with the machine name and API port.
+**Discovery.** The core advertises an mDNS service (`_boombox._tcp`) with the machine name and API port, TXT records `version` (app version) and `proto` (protocol version). Not advertised when bound to loopback.
+
+**HTTP endpoints.**
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /ws` | WebSocket upgrade (messages capped at 64 KiB) |
+| `POST /pair` | `{code, name}` → `{token, server_name}`; 400 malformed, 401 unknown/expired/used code |
+| `GET /api/info` | `{server_name, protocol_version}`, no auth |
+| `GET /*` | The web UI (SPA fallback, so `GET /pair?code=…` loads the app) |
 
 **Pairing.**
 
 1. Desktop sends `create_pairing`; the core answers `pairing` with a QR code encoding `http://<lan-ip>:<port>/pair?code=<one-time-code>`.
 2. Phone opens it and calls `POST /pair` with the code and a device name.
 3. Core checks the code (single use, short expiry) and returns a long-lived client token. Only a SHA-256 hash of the token is stored.
-4. Phone opens `ws://<lan-ip>:<port>/ws` and sends `auth {token}` as its first message. Unknown tokens are rejected and the socket is closed.
+4. Phone opens `ws://<lan-ip>:<port>/ws` and sends `auth {token}` as its first message within 5 s. Unknown tokens are rejected and the socket is closed.
 
-The desktop window authenticates the same way, with a local token the daemon writes to its data directory.
+Pairing codes are 128-bit random, single use, expire after 5 minutes. WebSocket close codes: **4401** bad or unknown token (client should forget it and re-pair), **4408** no `auth` in time, **1011** the core could not check the token (keep it, retry), **1001** the core is shutting down.
+
+The desktop window authenticates the same way, with a local token the daemon writes to `<data dir>/local-token` (mode 0600). `boomboxd --local-url` prints a signed-in URL (`/#token=…`) for development.
 
 **Requests.** Any command may carry an optional `req_id` (number); the core answers that command with `ack {req_id}` or `error {req_id, message}`.
 
@@ -249,22 +260,24 @@ Everything open is Apache 2.0, the Vue/Node model: companies can adopt it freely
 
 Tick each step once it works end to end; the stages mirror the whiteboard flowchart.
 
+Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are built. Verified live on the dev machine over the WebSocket: devices and streams listed, Firefox routed to the built-in speakers and back, volume, MPRIS now-playing. Engine logic for offline routes, fallback and restore is covered by mock-backend tests but still needs a live Bluetooth unplug test. The web UI has not yet been driven in a browser or on a phone. Linux routing sets the stream's `target.object` metadata (like `pactl move-sink-input`) instead of hand-made links, so WirePlumber does not undo it.
+
 ### 1 · Startup
 
 - [ ] Install and launch: tray icon appears
 - [ ] Core service starts in the background (Rust)
-- [ ] Detect the OS and load its backend (Windows / Linux / macOS)
+- [x] Detect the OS and load its backend (Windows / Linux / macOS)
 - [ ] macOS: request screen and audio capture permission
-- [ ] Open the local DB (routes, profiles, paired phones)
+- [x] Open the local DB (routes, profiles, paired phones)
 
 ### 2 · Discovery
 
-- [ ] Ask the OS audio server for every output device
-- [ ] Give each device an ID, name and type (BT / wired / USB)
+- [x] Ask the OS audio server for every output device
+- [x] Give each device an ID, name and type (BT / wired / USB)
 - [ ] Subscribe to hotplug events
-- [ ] List active audio sessions (apps making sound)
-- [ ] Read media sessions: title, artwork, state
-- [ ] Match sessions to media info by app
+- [x] List active audio sessions (apps making sound)
+- [x] Read media sessions: title, artwork, state
+- [x] Match sessions to media info by app
 - [ ] Show device cards and stream cards in the UI
 
 ### 3 · Routing a stream
@@ -272,11 +285,11 @@ Tick each step once it works end to end; the stages mirror the whiteboard flowch
 - [ ] Drag a stream onto a device (PC or phone)
 - [ ] UI sends `route {stream, device}` over WebSocket
 - [ ] Device offline: toast, route saved for later
-- [ ] Linux: relink the PipeWire node
+- [x] Linux: relink the PipeWire node
 - [ ] Windows: set the app's output via audio policy
 - [ ] macOS: capture app audio and replay to the device
-- [ ] Save the route in the DB (auto-applies next time)
-- [ ] Broadcast `route_changed`; every screen updates
+- [x] Save the route in the DB (auto-applies next time)
+- [x] Broadcast `route_changed`; every screen updates
 
 ### 4 · Built-in player
 
@@ -292,8 +305,8 @@ Tick each step once it works end to end; the stages mirror the whiteboard flowch
 - [ ] Connect phone: QR code appears
 - [ ] QR holds PC address + one-time token
 - [ ] Phone scans the QR and opens the remote (PWA)
-- [ ] Validate the token; reject unpaired devices
-- [ ] Swap for a long-lived token stored on both sides
+- [x] Validate the token; reject unpaired devices
+- [x] Swap for a long-lived token stored on both sides
 - [ ] WebSocket open: phone ↔ core
 - [ ] Commands phone → core: route, volume, play, next
 - [ ] Play / pause / next via OS media session

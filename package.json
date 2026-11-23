@@ -1,0 +1,13 @@
+{
+  "name": "boom-box",
+  "private": true,
+  "license": "Apache-2.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "web:dev": "bun --filter @boombox/web dev",
+    "web:build": "bun --filter @boombox/web build"
+  }
+}
