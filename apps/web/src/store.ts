@@ -11,6 +11,7 @@ import type {
   Stream,
   StreamId,
 } from "@boombox/protocol";
+import { PROTOCOL_VERSION } from "@boombox/protocol";
 import { create } from "zustand";
 
 import type { ConnectionStatus } from "./lib/connection";
@@ -28,9 +29,25 @@ export type PairingState =
   | { status: "ready"; url: string; qrSvg: string; expiresAt: number }
   | { status: "failed"; message: string };
 
+/**
+ * The core and this page speak different protocol versions. `core_newer`:
+ * this page is a stale copy (a reload fetches the new one). `core_older`: the
+ * app was updated but the old core is still running and must be restarted.
+ */
+export type ProtocolMismatch = "core_newer" | "core_older";
+
+/** Compares the core's protocol version (from `welcome`) with this page's. */
+export function protocolMismatch(core: unknown, page: number = PROTOCOL_VERSION): ProtocolMismatch | null {
+  if (core === page) return null;
+  // A newer core always sends a number; anything else is an old or broken core.
+  return typeof core === "number" && core > page ? "core_newer" : "core_older";
+}
+
 /** Everything `applyEvent` reads and writes. */
 export interface CoreState {
   serverName: string | null;
+  /** Set from `welcome` when the core speaks another protocol version. */
+  mismatch: ProtocolMismatch | null;
   /** True once the first `snapshot` arrived on this page. */
   hasSnapshot: boolean;
   devices: Device[];
@@ -47,6 +64,7 @@ export const MAX_TOASTS = 4;
 
 export const initialCoreState: CoreState = {
   serverName: null,
+  mismatch: null,
   hasSnapshot: false,
   devices: [],
   streams: [],
@@ -106,7 +124,7 @@ export function removeToast(state: CoreState, id: number): CoreState {
 export function applyEvent(state: CoreState, event: Event, now: number = Date.now()): CoreState {
   switch (event.type) {
     case "welcome":
-      return { ...state, serverName: event.server_name };
+      return { ...state, serverName: event.server_name, mismatch: protocolMismatch(event.protocol_version) };
 
     case "snapshot":
       return {

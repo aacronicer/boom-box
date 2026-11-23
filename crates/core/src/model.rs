@@ -68,6 +68,8 @@ pub enum DeviceKind {
     Wired,
     Usb,
     Hdmi,
+    /// A speaker reached over the network (AirPlay, Snapcast, another PC...).
+    Network,
     Virtual,
     Other,
 }
@@ -87,6 +89,12 @@ pub struct Device {
     /// Volume 0–100.
     pub volume: u8,
     pub muted: bool,
+    /// Bluetooth devices: the adapter (radio) they use, e.g. `hci0`. Devices on
+    /// the same adapter share its airtime and may stutter when used together.
+    pub bluetooth_adapter: Option<String>,
+    /// How far behind this device plays, as reported by the OS, in ms.
+    /// Wi-Fi speakers are typically 1–2 s; `None` if unknown.
+    pub latency_ms: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

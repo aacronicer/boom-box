@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Device, Event, MediaInfo, SavedRoute, Stream } from "@boombox/protocol";
+import { PROTOCOL_VERSION } from "@boombox/protocol";
 import { describe, expect, test } from "bun:test";
 
-import { type CoreState, MAX_TOASTS, addToast, applyEvent, initialCoreState, removeToast, useApp } from "./store";
+import {
+  type CoreState,
+  MAX_TOASTS,
+  addToast,
+  applyEvent,
+  initialCoreState,
+  protocolMismatch,
+  removeToast,
+  useApp,
+} from "./store";
 
 const device = (id: string, over: Partial<Device> = {}): Device => ({
   id,
@@ -12,6 +22,8 @@ const device = (id: string, over: Partial<Device> = {}): Device => ({
   is_default: false,
   volume: 50,
   muted: false,
+  bluetooth_adapter: null,
+  latency_ms: null,
   ...over,
 });
 
@@ -57,8 +69,46 @@ const ids = (list: { id: string }[]) => list.map((x) => x.id);
 
 describe("applyEvent", () => {
   test("welcome stores the server name", () => {
-    const s = applyEvent(initialCoreState, { type: "welcome", server_name: "desk", protocol_version: 2 });
+    const s = applyEvent(initialCoreState, { type: "welcome", server_name: "desk", protocol_version: PROTOCOL_VERSION });
     expect(s.serverName).toBe("desk");
+    expect(s.mismatch).toBeNull();
+  });
+
+  test("welcome from an older core asks for a restart", () => {
+    const s = applyEvent(initialCoreState, { type: "welcome", server_name: "desk", protocol_version: PROTOCOL_VERSION - 1 });
+    expect(s.serverName).toBe("desk");
+    expect(s.mismatch).toBe("core_older");
+  });
+
+  test("welcome from a newer core asks for a reload", () => {
+    const s = applyEvent(initialCoreState, { type: "welcome", server_name: "desk", protocol_version: PROTOCOL_VERSION + 1 });
+    expect(s.mismatch).toBe("core_newer");
+  });
+
+  test("a matching welcome after a mismatch clears it (core restarted)", () => {
+    const old = applyEvent(initialCoreState, { type: "welcome", server_name: "desk", protocol_version: 1 });
+    const s = applyEvent(old, { type: "welcome", server_name: "desk", protocol_version: PROTOCOL_VERSION });
+    expect(s.mismatch).toBeNull();
+  });
+
+  test("devices from another protocol version don't break the reducer", () => {
+    const fromOld = { id: "x", name: "X", kind: "bluetooth", connected: true, is_default: false, volume: 5, muted: false };
+    const fromNew = { ...device("y"), kind: "satellite", extra: { nested: true } };
+    const s = applyEvent(base(), {
+      type: "snapshot",
+      devices: [fromOld, fromNew] as unknown as Device[],
+      streams: [],
+      routes: [],
+      fallback_device_id: null,
+    });
+    expect(ids(s.devices)).toEqual(["x", "y"]);
+    const next = applyEvent(s, { type: "device_changed", device: { ...fromNew, name: "Y2" } as unknown as Device });
+    expect(next.devices[1]?.name).toBe("Y2");
+  });
+
+  test("unknown event types are ignored", () => {
+    const s = base();
+    expect(applyEvent(s, { type: "from_the_future", x: 1 } as unknown as Event)).toBe(s);
   });
 
   test("snapshot replaces everything and marks the state loaded", () => {
@@ -297,5 +347,34 @@ describe("device picker state", () => {
     closePicker();
     expect(useApp.getState().pickerStreamId).toBeNull();
     resetCore();
+  });
+});
+
+describe("protocolMismatch", () => {
+  test("same version is fine", () => {
+    expect(protocolMismatch(3, 3)).toBeNull();
+    expect(protocolMismatch(PROTOCOL_VERSION)).toBeNull();
+  });
+
+  test("older or newer core", () => {
+    expect(protocolMismatch(2, 3)).toBe("core_older");
+    expect(protocolMismatch(4, 3)).toBe("core_newer");
+  });
+
+  test("a missing or malformed version counts as an old core", () => {
+    expect(protocolMismatch(undefined, 3)).toBe("core_older");
+    expect(protocolMismatch("3", 3)).toBe("core_older");
+    expect(protocolMismatch(null, 3)).toBe("core_older");
+  });
+
+  test("the store keeps the mismatch until the core is forgotten", () => {
+    const { dispatch, resetCore } = useApp.getState();
+    resetCore();
+    dispatch({ type: "welcome", server_name: "desk", protocol_version: PROTOCOL_VERSION + 1 });
+    expect(useApp.getState().mismatch).toBe("core_newer");
+    dispatch({ type: "snapshot", devices: [], streams: [], routes: [], fallback_device_id: null });
+    expect(useApp.getState().mismatch).toBe("core_newer");
+    resetCore();
+    expect(useApp.getState().mismatch).toBeNull();
   });
 });

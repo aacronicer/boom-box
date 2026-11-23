@@ -6,17 +6,21 @@ import type { Device, Stream } from "@boombox/protocol";
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 
 import { command } from "../lib/client";
+import { kindLabel, latencyLabel } from "../lib/format";
 import {
   type AllState,
+  adapterOf,
   allConnectedState,
   initialSelection,
   pickerDevices,
+  pickerWarnings,
   primaryLabel,
+  showBluetoothAdapters,
   toggleAllConnected,
   toggleOne,
 } from "../lib/routing";
 import { useApp } from "../store";
-import { CheckIcon, CloseIcon, DeviceKindIcon, KIND_LABEL, ResetIcon, SpeakersIcon } from "./Icons";
+import { CheckIcon, CloseIcon, DeviceKindIcon, ResetIcon, SpeakersIcon, WarningIcon } from "./Icons";
 import { Sheet } from "./Sheet";
 
 /** The custom box drawn next to a visually hidden native checkbox. */
@@ -90,9 +94,12 @@ function Row({ label, detail, icon, state, dim = false, onToggle, inputRef }: Ro
   );
 }
 
-function deviceDetail(device: Device, playingHere: boolean): string {
+function deviceDetail(device: Device, playingHere: boolean, showAdapter: boolean): string {
   if (!device.connected) return "Offline — joins when connected";
-  const parts = [KIND_LABEL[device.kind]];
+  const adapter = showAdapter ? adapterOf(device) : null;
+  const parts = [adapter ? `${kindLabel(device.kind)} · ${adapter}` : kindLabel(device.kind)];
+  const behind = latencyLabel(device.latency_ms);
+  if (behind) parts.push(behind);
   if (device.is_default) parts.push("Default");
   if (playingHere) parts.push("Playing now");
   return parts.join(" · ");
@@ -115,6 +122,8 @@ function PickerSheet({ stream }: { stream: Stream }) {
   const chosen = list.filter((d) => selected.has(d.id)).map((d) => d.id);
   const count = chosen.length;
   const offlineChosen = list.filter((d) => !d.connected && selected.has(d.id)).length;
+  const showAdapter = showBluetoothAdapters(list);
+  const warnings = pickerWarnings(list, chosen);
 
   const play = () => {
     if (count === 0) return;
@@ -181,7 +190,7 @@ function PickerSheet({ stream }: { stream: Stream }) {
                 key={d.id}
                 inputRef={i === 0 && connected.length < 2 ? firstRef : undefined}
                 label={d.name}
-                detail={deviceDetail(d, stream.device_ids.includes(d.id))}
+                detail={deviceDetail(d, stream.device_ids.includes(d.id), showAdapter)}
                 icon={<DeviceKindIcon kind={d.kind} size={20} />}
                 state={selected.has(d.id) ? "all" : "none"}
                 dim={!d.connected}
@@ -193,13 +202,29 @@ function PickerSheet({ stream }: { stream: Stream }) {
       </div>
 
       <div className="shrink-0 border-t border-line px-6 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-5">
-        <p className="min-h-5 text-center text-xs text-muted" aria-live="polite">
-          {count >= 2
-            ? "Plays on all of them at once, kept in sync. Bluetooth adds a short delay."
-            : offlineChosen > 0
-              ? "Starts when the device connects."
-              : ""}
-        </p>
+        {/* One polite live region: hints and warnings are read out as picks change. */}
+        <div aria-live="polite" className="flex flex-col gap-1.5">
+          {warnings.length > 0 && (
+            <ul className="flex flex-col gap-1.5" aria-label="Heads-up">
+              {warnings.map((w) => (
+                <li key={w.key} className="flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted ring-1 ring-line">
+                  <WarningIcon size={14} className="mt-px shrink-0 text-warn" />
+                  <span className="min-w-0 break-words">{w.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {/* With warnings showing, the general hint gives way so the list keeps its room on a phone. */}
+          {warnings.length === 0 && (
+            <p className="min-h-5 text-center text-xs text-muted">
+              {count >= 2
+                ? "Plays on all of them at once, kept in sync. Bluetooth adds a short delay."
+                : offlineChosen > 0
+                  ? "Starts when the device connects."
+                  : ""}
+            </p>
+          )}
+        </div>
         <button
           type="button"
           onClick={play}

@@ -28,6 +28,42 @@ pub struct NodeEntry {
     /// Linear per-channel volumes from the node's `Props` param.
     pub volumes: Vec<f32>,
     pub mute: bool,
+    /// Playback latency from the node's `Latency` param (sinks only), once known.
+    pub latency: Option<Latency>,
+}
+
+/// The minimum playback latency a sink reports in its `Latency` param, Input
+/// direction (the path from its input ports to the listener's ears). The
+/// Output direction of a sink describes what sits *upstream* of it (e.g. the
+/// compensation delay of a Boom Box group stream feeding it), so it is not the
+/// device's own latency and is ignored.
+///
+/// The total is `min_ns` + `min_rate` samples + `min_quantum` graph quanta.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Latency {
+    /// In graph quanta (cycles); ALSA sinks report 1.
+    pub min_quantum: f32,
+    /// In samples at the graph rate.
+    pub min_rate: u32,
+    /// In nanoseconds; Bluetooth and network sinks report their delay here.
+    pub min_ns: u64,
+}
+
+/// Graph rate assumed until the `settings` metadata says otherwise.
+pub const DEFAULT_CLOCK_RATE: u32 = 48_000;
+/// Graph quantum (samples per cycle) assumed until the `settings` metadata says
+/// otherwise. The real quantum changes with what plays, so it is an estimate.
+pub const DEFAULT_CLOCK_QUANTUM: u32 = 1024;
+
+impl Latency {
+    /// Total latency in whole milliseconds at graph `rate` and `quantum`.
+    pub fn ms(&self, rate: u32, quantum: u32) -> u32 {
+        let rate = if rate == 0 { DEFAULT_CLOCK_RATE } else { rate };
+        let quantum_samples = f64::from(self.min_quantum.max(0.0)) * f64::from(quantum);
+        let samples = f64::from(self.min_rate) + if quantum_samples.is_finite() { quantum_samples } else { 0.0 };
+        let total = self.min_ns as f64 / 1e6 + samples * 1000.0 / f64::from(rate);
+        total.round().clamp(0.0, f64::from(u32::MAX)) as u32
+    }
 }
 
 impl NodeEntry {
@@ -92,6 +128,13 @@ pub struct Graph {
     pub default_sink: Option<String>,
     /// Boom Box's group sinks: group `node.name` -> member sink `node.name`s.
     pub groups: BTreeMap<String, Vec<String>>,
+    /// `clock.rate` / `clock.quantum` from the `settings` metadata, if known.
+    pub clock_rate: Option<u32>,
+    pub clock_quantum: Option<u32>,
+    /// `clock.force-rate` / `clock.force-quantum` (`pw-metadata -n settings 0
+    /// clock.force-quantum 256`): when set (non-zero) they override the above.
+    pub clock_force_rate: Option<u32>,
+    pub clock_force_quantum: Option<u32>,
 }
 
 /// A playback stream plus what is needed to match it to a media session.
@@ -145,14 +188,32 @@ impl Graph {
                 let name = n.prop("node.name")?;
                 let card = n.prop("device.id").and_then(|d| d.parse::<u32>().ok());
                 let card_props = card.and_then(|c| self.devices.get(&c));
+                let kind = device_kind(&n.props, card_props);
+                let rate = self.clock_force_rate.or(self.clock_rate).unwrap_or(DEFAULT_CLOCK_RATE);
+                let quantum =
+                    self.clock_force_quantum.or(self.clock_quantum).unwrap_or(DEFAULT_CLOCK_QUANTUM);
+                // Network sinks may report only their local buffering in the
+                // Latency param (e.g. an RTP/AirPlay sink without
+                // process.latency.from.sess), while the speaker plays its
+                // configured delay later; report whichever is larger.
+                let reported = n.latency.map(|l| l.ms(rate, quantum));
+                let hint =
+                    if kind == DeviceKind::Network { network_latency_hint_ms(&n.props) } else { None };
                 Some(Device {
                     id: DeviceId::new(name),
                     name: device_display_name(n, card_props),
-                    kind: device_kind(&n.props, card_props),
+                    kind,
                     connected: true,
                     is_default: self.default_sink.as_deref() == Some(name),
                     volume: level_from_linear(&n.volumes),
                     muted: n.mute,
+                    bluetooth_adapter: if kind == DeviceKind::Bluetooth {
+                        bluetooth_adapter(&n.props, card_props)
+                    } else {
+                        None
+                    },
+                    // Option ordering: None < Some, so this is the larger known value.
+                    latency_ms: reported.max(hint),
                 })
             })
             .collect()
@@ -304,8 +365,86 @@ fn device_display_name(node: &NodeEntry, card: Option<&Props>) -> String {
         .to_owned()
 }
 
-/// Bluetooth / USB / HDMI / wired / virtual, from node and card properties.
+/// `node.name` prefixes of PipeWire's network sinks, from the module sources
+/// and the strings in the PipeWire 1.6 module binaries:
+/// - `raop_sink.<host>.<ip>.<port>`: module-raop-sink, one per AirPlay speaker,
+///   created by module-raop-discover (it also sets `raop.ip`, `raop.hostname`...).
+/// - `tunnel.<host>.<sink>` / `tunnel.<host>`: module-pulse-tunnel as created by
+///   module-zeroconf-discover for another PC's PulseAudio/PipeWire sink;
+///   `tunnel-sink` is pulse-tunnel's own default.
+/// - `rtp_session.<name>`: module-rtp-sink (PipeWire 1.x; older releases used
+///   `rtp-sink-<pid>-<id>`) and module-rtp-session (`rtp_session.<name>.<ip>.ipvN`).
+/// - `roc-sink`: module-roc-sink's default.
+/// - `snapcast`: Snapcast streams (module-snapcast-discover feeds a
+///   module-protocol-simple sink and tags it with `snapcast.*` props).
+const NETWORK_NAME_PREFIXES: &[&str] = &[
+    "raop_sink.",
+    "tunnel.",
+    "tunnel-sink",
+    "tunnel_sink",
+    "rtp_session.",
+    "rtp-sink",
+    "rtp_sink",
+    "roc-sink",
+    "roc_sink",
+    "snapcast",
+];
+
+/// Property namespaces only network outputs carry (raop-sink, pulse-tunnel,
+/// snapcast-discover, rtp-sink/rtp-session).
+const NETWORK_PROP_PREFIXES: &[&str] = &["raop.", "tunnel.", "snapcast.", "rtp.", "sess.", "pulse.server."];
+
+/// True for a sink that plays over the network: AirPlay (RAOP), Snapcast, a
+/// tunnel to another PC, RTP / ROC. Besides names and namespaced props, every
+/// one of these modules sets `node.network = true` (raop-sink, pulse-tunnel,
+/// rtp-sink, rtp-session, protocol-simple).
+pub fn is_network_sink(node: &Props) -> bool {
+    let name = node.get("node.name").map(|n| n.to_lowercase()).unwrap_or_default();
+    NETWORK_NAME_PREFIXES.iter().any(|p| name.starts_with(p))
+        || node.get("node.network").is_some_and(|v| v == "true" || v == "1")
+        || node.keys().any(|k| NETWORK_PROP_PREFIXES.iter().any(|p| k.starts_with(p)))
+}
+
+/// Delay props (in ms) network sinks are configured with: raop-sink's
+/// `raop.latency.ms` (default 1500), the RTP `sess.latency.msec` (raop-sink,
+/// rtp-sink, rtp-session) and pulse-tunnel's `pulse.latency` (default 200).
+const NETWORK_LATENCY_KEYS: &[&str] = &["raop.latency.ms", "sess.latency.msec", "pulse.latency"];
+
+/// The configured playback delay of a network sink from its props, if any.
+pub fn network_latency_hint_ms(node: &Props) -> Option<u32> {
+    NETWORK_LATENCY_KEYS.iter().find_map(|k| {
+        let ms: f64 = node.get(*k)?.trim().parse().ok()?;
+        (ms.is_finite() && ms > 0.0).then(|| ms.round().min(f64::from(u32::MAX)) as u32)
+    })
+}
+
+/// The Bluetooth adapter (radio) of a bluez5 sink, e.g. `hci0`, from the card's
+/// D-Bus object path `api.bluez5.path` (`/org/bluez/hci0/dev_8E_5A_...`),
+/// falling back to the node's own props.
+pub fn bluetooth_adapter(node: &Props, card: Option<&Props>) -> Option<String> {
+    card.and_then(|c| c.get("api.bluez5.path"))
+        .and_then(|p| adapter_from_path(p))
+        .or_else(|| node.get("api.bluez5.path").and_then(|p| adapter_from_path(p)))
+}
+
+/// `hci0` from `/org/bluez/hci0/dev_XX_XX...`; `None` for anything else.
+pub fn adapter_from_path(path: &str) -> Option<String> {
+    let mut parts = path.trim().strip_prefix("/org/bluez/")?.split('/');
+    let adapter = parts.next()?;
+    let device = parts.next()?;
+    let valid_adapter = adapter
+        .strip_prefix("hci")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    (valid_adapter && device.starts_with("dev_")).then(|| adapter.to_owned())
+}
+
+/// Network / Bluetooth / USB / HDMI / wired / virtual, from node and card properties.
 pub fn device_kind(node: &Props, card: Option<&Props>) -> DeviceKind {
+    // Checked first: a tunnel's name embeds the remote sink's name, which may
+    // say "hdmi" or "alsa_output" although nothing local is involved.
+    if is_network_sink(node) {
+        return DeviceKind::Network;
+    }
     let get = |p: Option<&Props>, k: &str| p.and_then(|p| p.get(k)).map(|v| v.to_lowercase());
     let node = Some(node);
     let api = get(node, "device.api").or_else(|| get(card, "device.api"));
@@ -341,7 +480,7 @@ mod tests {
     }
 
     fn node(id: u32, pairs: &[(&str, &str)], volumes: Vec<f32>) -> NodeEntry {
-        NodeEntry { id, props: props(pairs), volumes, mute: false }
+        NodeEntry { id, props: props(pairs), volumes, mute: false, latency: None }
     }
 
     /// The graph seen on the dev machine: built-in analog + a Bluetooth headset,
@@ -349,7 +488,10 @@ mod tests {
     fn sample() -> Graph {
         let mut g = Graph::default();
         g.devices.insert(34, props(&[("device.api", "alsa"), ("device.bus", "pci"), ("device.description", "Built-in Audio")]));
-        g.devices.insert(74, props(&[("device.api", "bluez5"), ("device.bus", "bluetooth"), ("device.description", "Boult Audio Airbass")]));
+        g.devices.insert(74, props(&[
+            ("device.api", "bluez5"), ("device.bus", "bluetooth"), ("device.description", "Boult Audio Airbass"),
+            ("api.bluez5.path", "/org/bluez/hci0/dev_8E_5A_19_1F_A5_4B"),
+        ]));
         g.nodes.insert(45, node(45, &[
             ("node.name", "alsa_output.pci-0000_00_1f.3.analog-stereo"),
             ("node.description", "Built-in Audio Analog Stereo"),
@@ -367,6 +509,9 @@ mod tests {
                 ("application.process.binary", "firefox-bin"), ("media.name", title),
             ], vec![1.218_894, 1.218_894]));
         }
+        // Latency params (Input direction) as reported on the dev machine.
+        g.nodes.get_mut(&45).unwrap().latency = Some(Latency { min_quantum: 1.0, min_rate: 0, min_ns: 0 });
+        g.nodes.get_mut(&82).unwrap().latency = Some(Latency { min_quantum: 0.0, min_rate: 0, min_ns: 145_187_499 });
         g.links.insert(200, LinkEntry { output_node: 67, input_node: 82 });
         g.links.insert(201, LinkEntry { output_node: 67, input_node: 82 });
         g.default_sink = Some("bluez_output.8E_5A_19_1F_A5_4B.1".into());
@@ -383,10 +528,14 @@ mod tests {
         assert_eq!(builtin.kind, DeviceKind::Wired);
         assert!(!builtin.is_default);
         assert_eq!(builtin.volume, 95);
+        assert_eq!(builtin.bluetooth_adapter, None);
+        assert_eq!(builtin.latency_ms, Some(21), "one 1024-sample quantum at 48 kHz");
         let bt = &devices[1];
         assert_eq!(bt.kind, DeviceKind::Bluetooth);
         assert!(bt.is_default);
         assert_eq!(bt.volume, 60);
+        assert_eq!(bt.bluetooth_adapter.as_deref(), Some("hci0"));
+        assert_eq!(bt.latency_ms, Some(145));
     }
 
     #[test]
@@ -512,5 +661,173 @@ mod tests {
         let mut g = sample();
         g.nodes.get_mut(&71).unwrap().props.insert("media.name".into(), "Playback".into());
         assert_eq!(g.streams()[1].stream.title, None);
+    }
+    #[test]
+    fn network_sinks() {
+        let k = |node: &[(&str, &str)]| device_kind(&props(node), None);
+        // AirPlay speaker from raop-discover.
+        assert_eq!(k(&[
+            ("node.name", "raop_sink.Living-Room.local.192.168.1.20.7000"),
+            ("node.description", "Living Room"),
+            ("raop.ip", "192.168.1.20"), ("raop.hostname", "Living-Room.local"),
+        ]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "raop_sink.x.10.0.0.2.5000")]), DeviceKind::Network);
+        // Another PC via zeroconf-discover + pulse-tunnel; the remote name says hdmi.
+        assert_eq!(k(&[
+            ("node.name", "tunnel.office-pc.local.alsa_output.pci-0000_01_00.1.hdmi-stereo"),
+            ("node.description", "HDMI Output on office-pc"),
+        ]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "tunnel-sink")]), DeviceKind::Network);
+        // RTP (1.x and older naming), ROC, Snapcast.
+        assert_eq!(k(&[("node.name", "rtp_session.PipeWire RTP Stream on laptop")]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "rtp-sink-1234-56")]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "roc-sink")]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "snapcast.kitchen")]), DeviceKind::Network);
+        // Recognised by props alone, whatever the user named the node.
+        assert_eq!(k(&[("node.name", "my-airplay"), ("raop.hostname", "a.local")]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "custom"), ("tunnel.mode", "sink")]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "custom"), ("snapcast.ip", "10.0.0.5")]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "custom"), ("rtp.destination.ip", "224.0.0.56")]), DeviceKind::Network);
+        assert_eq!(k(&[("node.name", "custom"), ("node.network", "true")]), DeviceKind::Network);
+        // Local sinks are unaffected.
+        assert_eq!(k(&[("node.name", "custom"), ("node.network", "false")]), DeviceKind::Virtual);
+        assert_eq!(k(&[("node.name", "effect_output.eq")]), DeviceKind::Virtual);
+        assert_eq!(k(&[("node.name", "bluez_output.X.1"), ("device.api", "bluez5"), ("device.id", "1")]), DeviceKind::Bluetooth);
+        assert_eq!(k(&[("node.name", "alsa_output.pci-0000_00_1f.3.analog-stereo"), ("device.api", "alsa"), ("device.id", "1")]), DeviceKind::Wired);
+    }
+
+    #[test]
+    fn network_sink_in_the_graph() {
+        let mut g = sample();
+        let mut airplay = node(90, &[
+            ("node.name", "raop_sink.Kitchen.local.192.168.1.30.7000"), ("node.description", "Kitchen"),
+            ("object.serial", "950"), ("media.class", "Audio/Sink"), ("raop.ip", "192.168.1.30"),
+            ("node.network", "true"),
+        ], vec![1.0, 1.0]);
+        airplay.latency = Some(Latency { min_quantum: 0.0, min_rate: 0, min_ns: 2_000_000_000 });
+        g.nodes.insert(90, airplay);
+        let d = g.devices().into_iter().find(|d| d.name == "Kitchen").unwrap();
+        assert_eq!(d.kind, DeviceKind::Network);
+        assert_eq!(d.bluetooth_adapter, None);
+        assert_eq!(d.latency_ms, Some(2000));
+    }
+
+    #[test]
+    fn bluetooth_adapters() {
+        assert_eq!(adapter_from_path("/org/bluez/hci0/dev_8E_5A_19_1F_A5_4B").as_deref(), Some("hci0"));
+        assert_eq!(adapter_from_path("/org/bluez/hci12/dev_00_11_22_33_44_55/sep1").as_deref(), Some("hci12"));
+        for bad in [
+            "", "/", "/org/bluez", "/org/bluez/", "/org/bluez/hci0", "/org/bluez/hci0/",
+            "/org/bluez/hci/dev_X", "/org/bluez/hciX/dev_X", "/org/bluez/foo/dev_X",
+            "/org/bluez/hci0/fd0", "org/bluez/hci0/dev_X", "/com/example/hci0/dev_X", "hci0",
+        ] {
+            assert_eq!(adapter_from_path(bad), None, "{bad:?}");
+        }
+        let node = props(&[("node.name", "bluez_output.X.1")]);
+        let card = props(&[("api.bluez5.path", "/org/bluez/hci1/dev_AA")]);
+        assert_eq!(bluetooth_adapter(&node, Some(&card)).as_deref(), Some("hci1"));
+        assert_eq!(bluetooth_adapter(&node, None), None);
+        let node_with_path = props(&[("api.bluez5.path", "/org/bluez/hci2/dev_AA")]);
+        assert_eq!(bluetooth_adapter(&node_with_path, None).as_deref(), Some("hci2"), "falls back to node props");
+        let bad_card = props(&[("api.bluez5.path", "garbage")]);
+        assert_eq!(bluetooth_adapter(&node_with_path, Some(&bad_card)).as_deref(), Some("hci2"));
+    }
+
+    #[test]
+    fn adapter_only_for_bluetooth_devices() {
+        let mut g = sample();
+        // A wired card that (wrongly) carries a bluez path is still not Bluetooth.
+        g.devices.get_mut(&34).unwrap().insert("api.bluez5.path".into(), "/org/bluez/hci0/dev_AA".into());
+        assert_eq!(g.devices()[0].bluetooth_adapter, None);
+        // A Bluetooth card without a path: unknown adapter.
+        g.devices.get_mut(&74).unwrap().remove("api.bluez5.path");
+        assert_eq!(g.devices()[1].bluetooth_adapter, None);
+    }
+
+    #[test]
+    fn latency_computation() {
+        let l = |q: f32, r: u32, ns: u64| Latency { min_quantum: q, min_rate: r, min_ns: ns };
+        // Bluetooth sink on the dev machine.
+        assert_eq!(l(0.0, 0, 145_187_499).ms(48_000, 1024), 145);
+        // Built-in ALSA sink: one quantum.
+        assert_eq!(l(1.0, 0, 0).ms(48_000, 1024), 21);
+        assert_eq!(l(1.0, 0, 0).ms(48_000, 2048), 43);
+        // Samples are converted at the graph rate.
+        assert_eq!(l(0.0, 5496, 0).ms(48_000, 1024), 115);
+        assert_eq!(l(0.0, 44_100, 0).ms(44_100, 1024), 1000);
+        // Everything adds up; rounding to the nearest ms.
+        assert_eq!(l(1.0, 480, 1_500_000).ms(48_000, 1024), 33);
+        assert_eq!(l(0.0, 0, 0).ms(48_000, 1024), 0);
+        assert_eq!(l(0.0, 0, 499_999).ms(48_000, 1024), 0);
+        assert_eq!(l(0.0, 0, 500_000).ms(48_000, 1024), 1);
+        // A zero rate falls back to 48 kHz instead of dividing by zero.
+        assert_eq!(l(0.0, 48, 0).ms(0, 1024), 1);
+        // Nonsense never panics or wraps.
+        assert_eq!(l(-3.0, 0, 0).ms(48_000, 1024), 0);
+        assert_eq!(l(f32::NAN, 0, 0).ms(48_000, 1024), 0);
+        assert_eq!(l(0.0, 0, u64::MAX).ms(48_000, 1024), u32::MAX);
+    }
+
+    #[test]
+    fn latency_uses_the_graph_clock_and_is_unknown_until_reported() {
+        let mut g = sample();
+        g.clock_quantum = Some(2048);
+        assert_eq!(g.devices()[0].latency_ms, Some(43));
+        // A forced quantum/rate wins over the configured default.
+        g.clock_force_quantum = Some(256);
+        assert_eq!(g.devices()[0].latency_ms, Some(5));
+        g.clock_force_rate = Some(96_000);
+        assert_eq!(g.devices()[0].latency_ms, Some(3));
+        g.nodes.get_mut(&45).unwrap().latency = None;
+        assert_eq!(g.devices()[0].latency_ms, None);
+    }
+
+    #[test]
+    fn network_latency_falls_back_to_the_configured_delay() {
+        let mut g = sample();
+        let mut airplay = node(90, &[
+            ("node.name", "raop_sink.Kitchen.local.192.168.1.30.7000"), ("node.description", "Kitchen"),
+            ("object.serial", "950"), ("media.class", "Audio/Sink"), ("node.network", "true"),
+            ("raop.latency.ms", "1500"), ("sess.latency.msec", "1500"),
+        ], vec![1.0, 1.0]);
+        let kitchen = |g: &Graph| g.devices().into_iter().find(|d| d.name == "Kitchen").unwrap().latency_ms;
+        // Before any Latency param: the configured delay.
+        g.nodes.insert(90, airplay.clone());
+        assert_eq!(kitchen(&g), Some(1500));
+        // A Latency param with only the local quantum does not hide the 1.5 s.
+        airplay.latency = Some(Latency { min_quantum: 1.0, min_rate: 0, min_ns: 0 });
+        g.nodes.insert(90, airplay.clone());
+        assert_eq!(kitchen(&g), Some(1500));
+        // One that includes it (and more) is used as is.
+        airplay.latency = Some(Latency { min_quantum: 1.0, min_rate: 0, min_ns: 1_500_000_000 });
+        g.nodes.insert(90, airplay);
+        assert_eq!(kitchen(&g), Some(1521));
+        // Local sinks never use such props.
+        g.nodes.get_mut(&82).unwrap().props.insert("pulse.latency".into(), "900".into());
+        assert_eq!(g.devices()[1].latency_ms, Some(145));
+
+        let h = |pairs: &[(&str, &str)]| network_latency_hint_ms(&props(pairs));
+        assert_eq!(h(&[("sess.latency.msec", "100.4")]), Some(100));
+        assert_eq!(h(&[("pulse.latency", " 200 ")]), Some(200));
+        assert_eq!(h(&[("raop.latency.ms", "2000"), ("sess.latency.msec", "100")]), Some(2000));
+        for bad in ["", "abc", "-5", "0", "NaN", "inf"] {
+            assert_eq!(h(&[("raop.latency.ms", bad)]), None, "{bad:?}");
+        }
+        assert_eq!(h(&[("sess.latency.msec", "1e30")]), Some(u32::MAX));
+    }
+
+    #[test]
+    fn group_sinks_and_internal_streams_stay_hidden() {
+        let mut g = with_group(sample());
+        // Group sinks report the slowest member's latency and look virtual;
+        // internal streams carry the members' names. None of it leaks out.
+        g.nodes.get_mut(&159).unwrap().latency = Some(Latency { min_quantum: 0.0, min_rate: 0, min_ns: 145_187_499 });
+        g.nodes.get_mut(&159).unwrap().props.insert("node.virtual".into(), "true".into());
+        let devices = g.devices();
+        assert_eq!(devices.len(), 2);
+        assert!(devices.iter().all(|d| !d.id.as_str().starts_with(GROUP_PREFIX)));
+        assert!(devices.iter().all(|d| d.kind != DeviceKind::Network));
+        assert!(g.streams().iter().all(|s| !s.stream.app_name.starts_with("output.")));
+        assert_eq!(g.streams().len(), 2);
     }
 }

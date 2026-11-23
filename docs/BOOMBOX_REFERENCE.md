@@ -30,7 +30,7 @@ The hardware already supports many outputs at once; the bottleneck is the OS aud
 | macOS | None native | Capture each app's audio (ScreenCaptureKit) and replay it to the chosen device. Hardest; adds latency. |
 | Android / iOS | Almost none | Out of scope for routing. The phone is the remote (and later an output). |
 
-Bluetooth limits: classic Bluetooth audio is one-to-one per stream, and several streams from one adapter can stutter on a busy 2.4 GHz band. A second USB Bluetooth dongle or a USB DAC adds outputs without more radio load.
+Bluetooth limits: every OS can connect several A2DP speakers to one adapter, but they share the adapter's airtime, and on most laptops (e.g. Intel AX201) Bluetooth also shares its antenna with Wi-Fi. Two speakers on SBC/AAC usually work; high-bitrate codecs or heavy Wi-Fi traffic cause stutter. A second USB Bluetooth adapter is a separate radio and removes the limit; a USB DAC or Wi-Fi speakers add outputs without radio load. Bluetooth headphones also add 150–300 ms of internal delay that many (e.g. the dev machine's Boult Airbass) don't report, so groups mixing them with wired outputs drift by that amount; per-device delay calibration is a possible later feature (decided 2026-11-24: not a priority, it's a device limitation).
 
 ## Features
 
@@ -42,6 +42,8 @@ The MVP is per-app routing plus a phone remote; everything else builds on that c
 | Stream discovery | Shows which apps are playing, with title, artwork and play state from OS media sessions | MVP |
 | Per-app routing | Drag a stream onto a device; independent volume per route | MVP |
 | Multi-device playback | Play one app on several devices at once, kept in sync (Linux: PipeWire combine-stream with latency compensation). Losing one device keeps the others playing | MVP |
+| Network speakers | AirPlay speakers on the LAN appear as devices (Linux: PipeWire raop-discover loaded in the core's process); Snapcast/tunnel/RTP sinks are recognised as network devices | MVP |
+| Wireless health hints | Warn when several Bluetooth devices share one adapter (radio) or a slow Wi-Fi speaker holds a group back | MVP |
 | Saved routes | A route auto-applies next time the app plays and the device is connected | MVP |
 | Phone remote (PWA) | Same cards on the phone, paired by QR code, live over WebSocket | MVP |
 | Media control | Play, pause, next on any app through OS media sessions | MVP |
@@ -166,7 +168,7 @@ The core watches devices and apps, keeps a routing table and enforces it through
 
 ## Protocol
 
-All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **2** (v2: routes target a set of devices).
+All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **3** (v2: routes target a set of devices; v3: `network` device kind, `Device.bluetooth_adapter`, `Device.latency_ms`). Clients compare `welcome.protocol_version` with their own and ask the user to restart on a mismatch.
 
 **Discovery.** The core advertises an mDNS service (`_boombox._tcp`) with the machine name and API port, TXT records `version` (app version) and `proto` (protocol version). Not advertised when bound to loopback.
 
@@ -329,12 +331,13 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 - [x] Storage: **SQLite** via rusqlite (bundled). Routes, devices and paired clients are relational and need safe concurrent writes. (2026-11-23)
 - [ ] Where the code lives: repo name decided as **`boom-box`** under the personal account; still open: whether to secure a domain
 - [ ] Product name for the future hardware device
+- [ ] Licensing boundary for network receivers (proposed 2026-11-24, awaiting decision): open core = local devices, OS network speakers (AirPlay etc.) and one Boom Box receiver at a time (phone as speaker); pro = synchronised multi-room across several receivers, room groups, fleet management.
 - [ ] Installable PWA needs HTTPS: service workers only run in a secure context, so over `http://<lan-ip>` the phone gets a live web page but not an installable PWA. Options: self-signed cert + trust step, a local CA, or a relay-provided HTTPS URL (phase 4).
 
 **Risks**
 
 - **Windows per-app routing relies on an undocumented interface.** A Windows update could break it. Mitigation: isolate it in `backend-win`, test on each Windows release, keep player mode as a fallback.
 - **macOS has no native per-app routing.** Capture and replay adds latency and a permission prompt. Mitigation: ship macOS last and label it beta.
-- **Bluetooth instability.** Several streams on one adapter can stutter. Mitigation: recommend a second dongle or USB DAC; detect and warn.
+- **Bluetooth instability.** Several streams on one adapter can stutter, worse on Wi-Fi/Bluetooth combo chips. Mitigation: Boom Box knows each device's adapter and warns in the device picker when 2+ Bluetooth devices on one radio are grouped; recommends a second USB adapter; network speakers and (later) Boom Box receivers avoid Bluetooth entirely. Later: detect dropouts (xruns) per device and switch to lighter codecs.
 - **Media-session coverage varies by app and OS.** Some apps won't expose play/pause or metadata. Mitigation: routing still works; controls degrade gracefully.
 - **Code signing costs.** macOS needs an Apple developer account ($99/yr) to avoid Gatekeeper warnings; Windows shows SmartScreen warnings until signed.

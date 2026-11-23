@@ -18,4 +18,14 @@ is_default: boolean,
 /**
  * Volume 0–100.
  */
-volume: number, muted: boolean, };
+volume: number, muted: boolean, 
+/**
+ * Bluetooth devices: the adapter (radio) they use, e.g. `hci0`. Devices on
+ * the same adapter share its airtime and may stutter when used together.
+ */
+bluetooth_adapter: string | null, 
+/**
+ * How far behind this device plays, as reported by the OS, in ms.
+ * Wi-Fi speakers are typically 1–2 s; `None` if unknown.
+ */
+latency_ms: number | null, };

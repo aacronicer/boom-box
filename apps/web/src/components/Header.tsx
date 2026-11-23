@@ -5,6 +5,7 @@ import { requestPairing } from "../lib/client";
 import type { ConnectionStatus } from "../lib/connection";
 import { useApp } from "../store";
 import { LogoMark, QrIcon } from "./Icons";
+import { UpdateBanner } from "./UpdateBanner";
 
 const STATUS: Record<ConnectionStatus, { label: string; dot: string }> = {
   online: { label: "Connected", dot: "bg-ok" },
@@ -36,6 +37,8 @@ export function Header() {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl backdrop-saturate-150">
       <h1 className="sr-only">Boom Box</h1>
+      {/* Inside the sticky header so it stays in view while scrolling. */}
+      <UpdateBanner />
       <div className="safe-x mx-auto flex h-16 max-w-6xl items-center gap-3">
         <div className="min-w-0 flex-1">
           <Wordmark>

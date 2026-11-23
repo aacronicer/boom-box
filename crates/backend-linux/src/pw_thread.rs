@@ -14,6 +14,11 @@
 //! then targeted at the group. A member that disappears is dropped by
 //! combine-stream and re-added when it returns. Groups are unloaded when no
 //! stream uses them, and vanish with the process.
+//!
+//! Network speakers: after the initial sync the thread loads
+//! module-raop-discover into this process (unless the daemon already runs it
+//! or `BOOMBOX_NETWORK_SPEAKERS=0`), so AirPlay speakers on the LAN appear as
+//! ordinary sinks that can be routed and grouped. They vanish with the process.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -28,15 +33,15 @@ use pw::spa::param::ParamType;
 use pw::spa::pod::deserialize::PodDeserializer;
 use pw::spa::pod::serialize::PodSerializer;
 use pw::spa::pod::{Object, Pod, Property, PropertyFlags, Value, ValueArray};
-use pw::spa::utils::SpaTypes;
+use pw::spa::utils::{Id, SpaTypes};
 use pw::spa::utils::dict::DictRef;
 use pw::types::ObjectType;
 use tokio::sync::{oneshot, watch};
 use tracing::{debug, info, warn};
 
 use crate::graph::{
-    Graph, INTERNAL_PROP, LinkEntry, MEDIA_CLASS_PLAYBACK, MEDIA_CLASS_SINK, NodeEntry, Props,
-    group_name,
+    Graph, INTERNAL_PROP, Latency, LinkEntry, MEDIA_CLASS_PLAYBACK, MEDIA_CLASS_SINK, NodeEntry,
+    Props, group_name,
 };
 use crate::pw_module::Module;
 use boombox_core::model::DeviceId;
@@ -98,7 +103,13 @@ struct State {
     nodes: HashMap<u32, (Node, NodeListener)>,
     devices: HashMap<u32, (PwDevice, DeviceListener)>,
     metadata: Option<(u32, Metadata, MetadataListener)>,
+    /// The `settings` metadata, for the graph clock rate and quantum.
+    settings: Option<(u32, Metadata, MetadataListener)>,
     groups: HashMap<String, Group>,
+    /// `module.name` of every module loaded in the PipeWire daemon.
+    daemon_modules: HashSet<String>,
+    /// AirPlay discovery loaded into this process, kept for the thread's lifetime.
+    raop_discover: Option<Module>,
     /// Set once the initial sync completed; before that we don't publish.
     initialized: bool,
 }
@@ -140,6 +151,58 @@ fn parse_props(pod: &Pod) -> Option<(Option<Vec<f32>>, Option<bool>)> {
         }
     }
     Some((volumes, mute))
+}
+
+/// Reads one `Latency` param object: its direction and minimum latency.
+fn parse_latency(pod: &Pod) -> Option<(u32, Latency)> {
+    let (_, value) = PodDeserializer::deserialize_any_from(pod.as_bytes()).ok()?;
+    let Value::Object(obj) = value else { return None };
+    let mut direction = None;
+    let mut latency = Latency::default();
+    for p in obj.properties {
+        match (p.key, p.value) {
+            (pw::spa::sys::SPA_PARAM_LATENCY_direction, Value::Id(Id(d))) => direction = Some(d),
+            (pw::spa::sys::SPA_PARAM_LATENCY_minQuantum, Value::Float(q)) => latency.min_quantum = q,
+            (pw::spa::sys::SPA_PARAM_LATENCY_minRate, Value::Int(r)) => {
+                latency.min_rate = u32::try_from(r).unwrap_or(0);
+            }
+            (pw::spa::sys::SPA_PARAM_LATENCY_minNs, Value::Long(ns)) => {
+                latency.min_ns = u64::try_from(ns).unwrap_or(0);
+            }
+            _ => {}
+        }
+    }
+    Some((direction?, latency))
+}
+
+/// `BOOMBOX_NETWORK_SPEAKERS=0` (or false/off/no) turns AirPlay discovery off.
+fn network_speakers_enabled(value: Option<&str>) -> bool {
+    !value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"))
+}
+
+const RAOP_DISCOVER: &str = "libpipewire-module-raop-discover";
+
+/// Loads AirPlay discovery into this process unless it is turned off or the
+/// daemon already runs it (which would list every speaker twice).
+fn start_network_discovery(state: &Shared, context: &pw::context::Context) {
+    let env = std::env::var("BOOMBOX_NETWORK_SPEAKERS").ok();
+    if !network_speakers_enabled(env.as_deref()) {
+        return info!("AirPlay discovery off (BOOMBOX_NETWORK_SPEAKERS={})", env.unwrap_or_default());
+    }
+    debug!(modules = ?state.borrow().daemon_modules, "modules in the PipeWire daemon");
+    if state.borrow().daemon_modules.contains(RAOP_DISCOVER) {
+        return info!("AirPlay discovery already runs in the PipeWire daemon; not loading it again");
+    }
+    match Module::load(context, RAOP_DISCOVER, "{ }") {
+        Some(module) => {
+            info!("AirPlay discovery started ({RAOP_DISCOVER}); speakers on the LAN appear as devices");
+            state.borrow_mut().raop_discover = Some(module);
+        }
+        None => warn!(
+            "could not load {RAOP_DISCOVER}: AirPlay speakers will not be listed \
+             (module missing, or Avahi not running?)"
+        ),
+    }
 }
 
 fn volume_pod(channels: usize, linear: f32) -> Option<Vec<u8>> {
@@ -213,6 +276,14 @@ fn release_stream(state: &mut State, stream_node: u32, keep: Option<&str>) -> Ve
         .collect()
 }
 
+/// Forgets everything the `settings` metadata told us about the graph clock.
+fn clear_clock(graph: &mut Graph) {
+    graph.clock_rate = None;
+    graph.clock_quantum = None;
+    graph.clock_force_rate = None;
+    graph.clock_force_quantum = None;
+}
+
 /// `{"name":"bluez_output.X"}` from the `default.audio.sink` metadata value.
 fn parse_default_sink(value: &str) -> Option<String> {
     #[derive(serde::Deserialize)]
@@ -274,27 +345,42 @@ fn run(
                             }
                         })
                         .param(move |_seq, kind, _index, _next, pod| {
-                            if kind != ParamType::Props {
-                                return;
-                            }
-                            let Some((volumes, mute)) = pod.and_then(parse_props) else { return };
+                            let Some(pod) = pod else { return };
                             {
                                 let mut s = st_param.borrow_mut();
                                 let Some(n) = s.graph.nodes.get_mut(&id) else { return };
-                                // Nodes report several Props objects; only the one
-                                // carrying channelVolumes is the volume we want.
-                                let Some(volumes) = volumes else { return };
-                                n.volumes = volumes;
-                                if let Some(m) = mute {
-                                    n.mute = m;
+                                match kind {
+                                    ParamType::Props => {
+                                        // Nodes report several Props objects; only the one
+                                        // carrying channelVolumes is the volume we want.
+                                        let Some((Some(volumes), mute)) = parse_props(pod) else { return };
+                                        n.volumes = volumes;
+                                        if let Some(m) = mute {
+                                            n.mute = m;
+                                        }
+                                    }
+                                    ParamType::Latency => {
+                                        // One object per direction; a sink's playback
+                                        // latency is the Input one (see graph::Latency).
+                                        let Some((direction, latency)) = parse_latency(pod) else { return };
+                                        if direction != pw::spa::sys::SPA_DIRECTION_INPUT {
+                                            return;
+                                        }
+                                        n.latency = Some(latency);
+                                    }
+                                    _ => return,
                                 }
                             }
                             publish(&st_param, &tx_param);
                         })
                         .register();
-                    node.subscribe_params(&[ParamType::Props]);
+                    if class == Some(MEDIA_CLASS_SINK) {
+                        node.subscribe_params(&[ParamType::Props, ParamType::Latency]);
+                    } else {
+                        node.subscribe_params(&[ParamType::Props]);
+                    }
                     let mut s = st.borrow_mut();
-                    s.graph.nodes.insert(id, NodeEntry { id, props, volumes: Vec::new(), mute: false });
+                    s.graph.nodes.insert(id, NodeEntry { id, props, volumes: Vec::new(), mute: false, latency: None });
                     s.nodes.insert(id, (node, listener));
                 }
                 ObjectType::Device => {
@@ -328,6 +414,42 @@ fn run(
                         st.borrow_mut().graph.links.insert(obj.id, LinkEntry { output_node, input_node });
                         publish(&st, &tx);
                     }
+                }
+                ObjectType::Module => {
+                    if let Some(name) = props.get("module.name") {
+                        st.borrow_mut().daemon_modules.insert(name.clone());
+                    }
+                }
+                ObjectType::Metadata if props.get("metadata.name").map(String::as_str) == Some("settings") => {
+                    let metadata: Metadata = match registry.bind(obj) {
+                        Ok(m) => m,
+                        Err(e) => return warn!(id = obj.id, "bind settings metadata: {e}"),
+                    };
+                    let (st_md, tx_md) = (st.clone(), tx.clone());
+                    let listener = metadata
+                        .add_listener_local()
+                        .property(move |subject, key, _type, value| {
+                            if subject != 0 {
+                                return 0;
+                            }
+                            let parse = || value.and_then(|v| v.trim().parse::<u32>().ok()).filter(|v| *v > 0);
+                            {
+                                let mut s = st_md.borrow_mut();
+                                match key {
+                                    Some("clock.rate") => s.graph.clock_rate = parse(),
+                                    Some("clock.quantum") => s.graph.clock_quantum = parse(),
+                                    // 0 (the default) means "not forced": parse() drops it.
+                                    Some("clock.force-rate") => s.graph.clock_force_rate = parse(),
+                                    Some("clock.force-quantum") => s.graph.clock_force_quantum = parse(),
+                                    None => clear_clock(&mut s.graph),
+                                    _ => return 0,
+                                }
+                            }
+                            publish(&st_md, &tx_md);
+                            0
+                        })
+                        .register();
+                    st.borrow_mut().settings = Some((obj.id, metadata, listener));
                 }
                 ObjectType::Metadata => {
                     if props.get("metadata.name").map(String::as_str) != Some("default") {
@@ -374,6 +496,10 @@ fn run(
                         s.metadata = None;
                         s.graph.default_sink = None;
                     }
+                    if s.settings.as_ref().is_some_and(|(mid, _, _)| *mid == id) {
+                        s.settings = None;
+                        clear_clock(&mut s.graph);
+                    }
                     unused
                 };
                 drop(unused);
@@ -388,6 +514,7 @@ fn run(
     let st = state.clone();
     let tx = graph_tx.clone();
     let ready_done = ready.clone();
+    let ctx = context.clone();
     let _core_listener = core
         .add_listener_local()
         .done(move |id, seq| {
@@ -399,6 +526,9 @@ fn run(
                     if let Some(r) = ready_done.borrow_mut().take() {
                         let _ = r.send(Ok(()));
                     }
+                    // The registry is complete now, so we know whether the
+                    // daemon already runs AirPlay discovery.
+                    start_network_discovery(&st, &ctx);
                 }
             }
         })
@@ -527,5 +657,59 @@ mod tests {
         assert!(args.contains("combine.latency-compensate = true"), "{args}");
         assert!(args.contains("boombox.internal = true"), "{args}");
         assert_eq!(args.matches('{').count(), args.matches('}').count(), "balanced: {args}");
+    }
+    fn latency_pod(direction: u32, min_quantum: f32, min_rate: i32, min_ns: i64) -> Vec<u8> {
+        let prop = |key, value| Property { key, flags: PropertyFlags::empty(), value };
+        let obj = Object {
+            type_: SpaTypes::ObjectParamLatency.as_raw(),
+            id: ParamType::Latency.as_raw(),
+            properties: vec![
+                prop(pw::spa::sys::SPA_PARAM_LATENCY_direction, Value::Id(Id(direction))),
+                prop(pw::spa::sys::SPA_PARAM_LATENCY_minQuantum, Value::Float(min_quantum)),
+                prop(pw::spa::sys::SPA_PARAM_LATENCY_maxQuantum, Value::Float(min_quantum)),
+                prop(pw::spa::sys::SPA_PARAM_LATENCY_minRate, Value::Int(min_rate)),
+                prop(pw::spa::sys::SPA_PARAM_LATENCY_maxRate, Value::Int(min_rate)),
+                prop(pw::spa::sys::SPA_PARAM_LATENCY_minNs, Value::Long(min_ns)),
+                prop(pw::spa::sys::SPA_PARAM_LATENCY_maxNs, Value::Long(min_ns)),
+            ],
+        };
+        PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(obj)).unwrap().0.into_inner()
+    }
+
+    #[test]
+    fn latency_pods_are_parsed() {
+        let bytes = latency_pod(pw::spa::sys::SPA_DIRECTION_INPUT, 0.0, 0, 145_187_499);
+        let (dir, l) = parse_latency(Pod::from_bytes(&bytes).unwrap()).unwrap();
+        assert_eq!(dir, pw::spa::sys::SPA_DIRECTION_INPUT);
+        assert_eq!(l, Latency { min_quantum: 0.0, min_rate: 0, min_ns: 145_187_499 });
+
+        let bytes = latency_pod(pw::spa::sys::SPA_DIRECTION_OUTPUT, 0.0, 5496, 0);
+        let (dir, l) = parse_latency(Pod::from_bytes(&bytes).unwrap()).unwrap();
+        assert_eq!(dir, pw::spa::sys::SPA_DIRECTION_OUTPUT);
+        assert_eq!(l.min_rate, 5496);
+
+        // Negative values are clamped instead of wrapping.
+        let bytes = latency_pod(pw::spa::sys::SPA_DIRECTION_INPUT, 1.0, -5, -1);
+        let (_, l) = parse_latency(Pod::from_bytes(&bytes).unwrap()).unwrap();
+        assert_eq!(l, Latency { min_quantum: 1.0, min_rate: 0, min_ns: 0 });
+    }
+
+    #[test]
+    fn props_pods_are_not_latency() {
+        let bytes = volume_pod(2, 0.5).unwrap();
+        let pod = Pod::from_bytes(&bytes).unwrap();
+        assert!(parse_latency(pod).is_none(), "no direction: not a Latency object");
+        let (volumes, _) = parse_props(pod).unwrap();
+        assert_eq!(volumes, Some(vec![0.5, 0.5]));
+    }
+
+    #[test]
+    fn network_speakers_switch() {
+        assert!(network_speakers_enabled(None));
+        assert!(network_speakers_enabled(Some("1")));
+        assert!(network_speakers_enabled(Some("")));
+        for off in ["0", "false", "OFF", " no "] {
+            assert!(!network_speakers_enabled(Some(off)), "{off}");
+        }
     }
 }

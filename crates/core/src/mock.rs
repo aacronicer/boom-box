@@ -55,6 +55,12 @@ pub fn device(id: &str, name: &str, kind: DeviceKind) -> Device {
         is_default: false,
         volume: 80,
         muted: false,
+        bluetooth_adapter: (kind == DeviceKind::Bluetooth).then(|| "hci0".to_owned()),
+        latency_ms: match kind {
+            DeviceKind::Bluetooth => Some(150),
+            DeviceKind::Network => Some(2000),
+            _ => Some(20),
+        },
     }
 }
 
@@ -71,6 +77,8 @@ impl MockBackend {
         b.add_device(speakers);
         b.add_device(device("bluez_output.AA_BB_CC_DD_EE_01.1", "JBL Flip 6", DeviceKind::Bluetooth));
         b.add_device(device("alsa_output.usb-Schiit_Modi-00.analog-stereo", "USB DAC", DeviceKind::Usb));
+        b.add_device(device("bluez_output.AA_BB_CC_DD_EE_02.1", "Sony WH-1000XM4", DeviceKind::Bluetooth));
+        b.add_device(device("raop_sink.Living-Room.local.192.168.1.40.7000", "Living Room (AirPlay)", DeviceKind::Network));
         b.add_stream("spotify", "Spotify", Some(media("Midnight City", "M83", true)));
         b.add_stream("firefox", "Firefox", Some(media("Lo-fi beats to relax to", "YouTube", true)));
         b.add_stream("steam_app_1091500", "Cyberpunk 2077", None);

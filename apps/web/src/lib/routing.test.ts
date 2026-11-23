@@ -3,15 +3,20 @@ import type { Device, SavedRoute, Stream } from "@boombox/protocol";
 import { describe, expect, test } from "bun:test";
 
 import {
+  adapterOf,
   allConnectedState,
   alsoOn,
   alsoOnLabel,
+  bluetoothAdapters,
   chipName,
   initialSelection,
+  joinNames,
   pickerDevices,
+  pickerWarnings,
   primaryLabel,
   routeTargets,
   shortDeviceName,
+  showBluetoothAdapters,
   streamChips,
   summarize,
   toggleAllConnected,
@@ -26,6 +31,8 @@ const device = (id: string, over: Partial<Device> = {}): Device => ({
   is_default: false,
   volume: 50,
   muted: false,
+  bluetooth_adapter: null,
+  latency_ms: null,
   ...over,
 });
 
@@ -204,4 +211,186 @@ test("routeTargets resolves names and offline state", () => {
     { id: "c", device: devices[1], name: "C", offline: true },
     { id: "zz", device: undefined, name: "zz", offline: true },
   ]);
+});
+
+describe("bluetooth adapters", () => {
+  const bt = (id: string, adapter: string | null, over: Partial<Device> = {}) =>
+    device(id, { kind: "bluetooth", bluetooth_adapter: adapter, ...over });
+
+  test("adapterOf reads Bluetooth devices only", () => {
+    expect(adapterOf(bt("a", "hci0"))).toBe("hci0");
+    expect(adapterOf(bt("a", null))).toBeNull();
+    expect(adapterOf(bt("a", ""))).toBeNull();
+    expect(adapterOf(device("w", { kind: "wired", bluetooth_adapter: "hci0" }))).toBeNull();
+  });
+
+  test("adapterOf survives a v2 core that doesn't send the field", () => {
+    const old = { ...bt("a", null) } as Partial<Device>;
+    delete old.bluetooth_adapter;
+    expect(adapterOf(old as Device)).toBeNull();
+  });
+
+  test("distinct adapters, in order", () => {
+    const list = [bt("a", "hci1"), bt("b", "hci0"), bt("c", "hci1"), device("w", { kind: "wired" })];
+    expect(bluetoothAdapters(list)).toEqual(["hci1", "hci0"]);
+  });
+
+  test("adapters are named only on machines with more than one radio", () => {
+    expect(showBluetoothAdapters([bt("a", "hci0"), bt("b", "hci0")])).toBe(false);
+    expect(showBluetoothAdapters([bt("a", "hci0")])).toBe(false);
+    expect(showBluetoothAdapters([])).toBe(false);
+    expect(showBluetoothAdapters([bt("a", "hci0"), bt("b", "hci1", { connected: false })])).toBe(true);
+  });
+});
+
+describe("joinNames", () => {
+  test("lists names in plain English", () => {
+    expect(joinNames([])).toBe("");
+    expect(joinNames(["A"])).toBe("A");
+    expect(joinNames(["A", "B"])).toBe("A and B");
+    expect(joinNames(["A", "B", "C"])).toBe("A, B and C");
+  });
+});
+
+describe("pickerWarnings", () => {
+  const jbl = device("jbl", { name: "JBL", bluetooth_adapter: "hci0", latency_ms: 150 });
+  const boult = device("boult", { name: "Boult", bluetooth_adapter: "hci0", latency_ms: 160 });
+  const sony = device("sony", { name: "Sony", bluetooth_adapter: "hci0", latency_ms: 140 });
+  const dongle = device("dongle", { name: "Dongle Buds", bluetooth_adapter: "hci1", latency_ms: 150 });
+  const speakers = device("spk", { name: "Speakers", kind: "wired", latency_ms: 20 });
+  const living = device("living", { name: "Living Room", kind: "network", latency_ms: 2000 });
+  const kinds = (ws: { kind: string }[]) => ws.map((w) => w.kind);
+
+  test("nothing for a single device or none", () => {
+    expect(pickerWarnings([jbl, boult, living], [])).toEqual([]);
+    expect(pickerWarnings([jbl, boult, living], ["jbl"])).toEqual([]);
+    expect(pickerWarnings([jbl, boult, living], ["living"])).toEqual([]);
+  });
+
+  test("two Bluetooth devices on one radio are named", () => {
+    const w = pickerWarnings([jbl, boult, speakers], ["jbl", "boult"]);
+    expect(w).toEqual([
+      {
+        kind: "shared_radio",
+        key: "radio:hci0",
+        text: "JBL and Boult share one Bluetooth radio and may stutter. A second USB Bluetooth adapter fixes this.",
+      },
+    ]);
+  });
+
+  test("names follow the device list order, and use short chip names", () => {
+    const flip = device("flip", { name: "JBL Flip 6 Analog Stereo", bluetooth_adapter: "hci0" });
+    const w = pickerWarnings([boult, flip], new Set(["flip", "boult"]));
+    expect(w[0]?.text.startsWith("Boult and JBL Flip 6 share")).toBe(true);
+  });
+
+  test("three or more are counted", () => {
+    const w = pickerWarnings([jbl, boult, sony], ["jbl", "boult", "sony"]);
+    expect(w).toHaveLength(1);
+    expect(w[0]?.text).toBe(
+      "These 3 Bluetooth devices share one radio and may stutter. A second USB Bluetooth adapter fixes this.",
+    );
+  });
+
+  test("devices on different radios are fine", () => {
+    expect(pickerWarnings([jbl, dongle], ["jbl", "dongle"])).toEqual([]);
+  });
+
+  test("with a second radio the pick leaves free, the fix is to pair with it", () => {
+    const w = pickerWarnings([jbl, boult, dongle], ["jbl", "boult"]);
+    expect(w[0]?.text).toBe(
+      "JBL and Boult share one Bluetooth radio and may stutter. Pairing one of them with another of your Bluetooth adapters fixes this.",
+    );
+    // An offline device is enough to know the second radio exists.
+    const away = { ...dongle, connected: false };
+    expect(pickerWarnings([jbl, boult, away], ["jbl", "boult"])[0]?.text).toContain("another of your Bluetooth adapters fixes");
+  });
+
+  test("moving one of three to a free radio only helps", () => {
+    const w = pickerWarnings([jbl, boult, sony, dongle], ["jbl", "boult", "sony"]);
+    expect(w[0]?.text).toBe(
+      "These 3 Bluetooth devices share one radio and may stutter. Pairing some of them with another of your Bluetooth adapters helps.",
+    );
+  });
+
+  test("a second radio already in use by the pick is no fix: suggest another adapter", () => {
+    // Moving JBL or Boult onto hci1 would just crowd the dongle's radio instead.
+    const w = pickerWarnings([jbl, boult, dongle], ["jbl", "boult", "dongle"]);
+    expect(w[0]?.text).toBe(
+      "JBL and Boult share one Bluetooth radio and may stutter. Another USB Bluetooth adapter fixes this.",
+    );
+  });
+
+  test("one warning per crowded radio", () => {
+    const dongle2 = device("dongle2", { name: "Pods", bluetooth_adapter: "hci1" });
+    const w = pickerWarnings([jbl, boult, dongle, dongle2], ["jbl", "boult", "dongle", "dongle2"]);
+    expect(w.map((x) => x.key)).toEqual(["radio:hci0", "radio:hci1"]);
+    // Both radios are busy, so neither warning suggests moving to the other one.
+    for (const x of w) expect(x.text.endsWith("Another USB Bluetooth adapter fixes this.")).toBe(true);
+  });
+
+  test("only connected, checked Bluetooth devices count toward the radio", () => {
+    const off = { ...boult, connected: false };
+    expect(pickerWarnings([jbl, off], ["jbl", "boult"])).toEqual([]);
+    expect(pickerWarnings([jbl, boult, sony], ["jbl", "spk"])).toEqual([]);
+    const notBt = device("hdmi", { kind: "hdmi", bluetooth_adapter: "hci0" });
+    expect(pickerWarnings([jbl, notBt], ["jbl", "hdmi"])).toEqual([]);
+    const unknown = device("x", { bluetooth_adapter: null });
+    const unknown2 = device("y", { bluetooth_adapter: null });
+    expect(pickerWarnings([unknown, unknown2], ["x", "y"])).toEqual([]);
+  });
+
+  test("a slow member is called out", () => {
+    const w = pickerWarnings([speakers, living], ["spk", "living"]);
+    expect(w).toEqual([
+      {
+        kind: "slow_member",
+        key: "slow:living",
+        text: "Living Room plays about 2 s behind, so the others wait for it. Fine for music, not for video.",
+      },
+    ]);
+  });
+
+  test("the slowest is named, with its rounded delay", () => {
+    const kitchen = device("kitchen", { name: "Kitchen", kind: "network", latency_ms: 700 });
+    const w = pickerWarnings([speakers, kitchen], ["spk", "kitchen"]);
+    expect(w[0]?.text).toBe("Kitchen plays about 0.7 s behind, so the others wait for it. Fine for music, not for video.");
+    const w2 = pickerWarnings([speakers, kitchen, living], ["spk", "kitchen", "living"]);
+    expect(w2[0]?.text.startsWith("Living Room plays about 2 s behind")).toBe(true);
+  });
+
+  test("a gap under 500 ms is not worth a warning", () => {
+    const a = device("a", { kind: "network", latency_ms: 1800 });
+    const b = device("b", { kind: "network", latency_ms: 2000 });
+    expect(pickerWarnings([a, b], ["a", "b"])).toEqual([]);
+    const c = device("c", { kind: "wired", latency_ms: 20 });
+    const d = device("d", { kind: "network", latency_ms: 519 });
+    expect(pickerWarnings([c, d], ["c", "d"])).toEqual([]);
+    const e = device("e", { kind: "network", latency_ms: 520 });
+    expect(kinds(pickerWarnings([c, e], ["c", "e"]))).toEqual(["slow_member"]);
+  });
+
+  test("unknown delays count as none", () => {
+    const unknown = device("u", { kind: "wired", latency_ms: null });
+    expect(kinds(pickerWarnings([unknown, living], ["u", "living"]))).toEqual(["slow_member"]);
+    const old = { ...device("o", { kind: "wired" }) } as Partial<Device>;
+    delete old.latency_ms;
+    expect(kinds(pickerWarnings([old as Device, living], ["o", "living"]))).toEqual(["slow_member"]);
+    const u2 = device("u2", { latency_ms: null });
+    expect(pickerWarnings([unknown, u2], ["u", "u2"])).toEqual([]);
+  });
+
+  test("checked offline devices still count toward the delay", () => {
+    const offline = { ...living, connected: false };
+    expect(kinds(pickerWarnings([speakers, offline], ["spk", "living"]))).toEqual(["slow_member"]);
+  });
+
+  test("ids the list doesn't have are ignored", () => {
+    expect(pickerWarnings([speakers], ["spk", "ghost"])).toEqual([]);
+  });
+
+  test("both warnings at once: radio first", () => {
+    const w = pickerWarnings([jbl, boult, living], ["jbl", "boult", "living"]);
+    expect(kinds(w)).toEqual(["shared_radio", "slow_member"]);
+  });
 });

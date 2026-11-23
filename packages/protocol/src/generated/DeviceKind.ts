@@ -3,4 +3,4 @@
 /**
  * What kind of output a device is. Drives the icon and the Bluetooth warnings.
  */
-export type DeviceKind = "bluetooth" | "wired" | "usb" | "hdmi" | "virtual" | "other";
+export type DeviceKind = "bluetooth" | "wired" | "usb" | "hdmi" | "network" | "virtual" | "other";

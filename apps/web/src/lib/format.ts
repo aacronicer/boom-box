@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Display helpers shared by the cards.
 
-import type { Stream } from "@boombox/protocol";
+import type { DeviceKind, Stream } from "@boombox/protocol";
 
 /** The big line on a stream card: track title, else the stream's own title, else the app. */
 export function streamTitle(stream: Stream): string {
@@ -41,4 +41,42 @@ export function formatCountdown(ms: number): string {
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+const KIND_LABEL: Record<DeviceKind, string> = {
+  bluetooth: "Bluetooth",
+  wired: "Wired",
+  usb: "USB",
+  hdmi: "HDMI",
+  network: "Wi-Fi",
+  virtual: "Virtual",
+  other: "Speaker",
+};
+
+/** What a device kind is called on cards. Kinds from a newer core read as "Speaker". */
+export function kindLabel(kind: DeviceKind | string): string {
+  return Object.hasOwn(KIND_LABEL, kind) ? KIND_LABEL[kind as DeviceKind] : "Speaker";
+}
+
+/** Below this a device's delay isn't worth mentioning. */
+export const NOTABLE_LATENCY_MS = 500;
+
+/**
+ * A delay in seconds, rounded to what a person can hear: tenths under a
+ * second (700 -> "0.7 s"), halves up to 10 s (1800 -> "2 s", 1300 -> "1.5 s"),
+ * whole seconds past that.
+ */
+export function formatSeconds(ms: number): string {
+  const s = Math.max(0, ms) / 1000;
+  let rounded: number;
+  if (s < 0.95) rounded = Math.round(s * 10) / 10;
+  else if (s < 10) rounded = Math.round(s * 2) / 2;
+  else rounded = Math.round(s);
+  return `${rounded} s`;
+}
+
+/** "~2 s behind" for a device that plays notably late, else null. */
+export function latencyLabel(latencyMs: number | null | undefined): string | null {
+  if (typeof latencyMs !== "number" || !Number.isFinite(latencyMs) || latencyMs < NOTABLE_LATENCY_MS) return null;
+  return `~${formatSeconds(latencyMs)} behind`;
 }

@@ -204,6 +204,16 @@ export const ArrowRightIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Network speakers: AirPlay, Snapcast, another PC. */
+export const WifiIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 20h.01" />
+    <path d="M2 8.82a15 15 0 0 1 20 0" />
+    <path d="M5 12.859a10 10 0 0 1 14 0" />
+    <path d="M8.5 16.429a5 5 0 0 1 7 0" />
+  </Svg>
+);
+
 export const OfflineIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 20h.01" />
@@ -247,16 +257,8 @@ export const WarningIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const KIND_LABEL: Record<DeviceKind, string> = {
-  bluetooth: "Bluetooth",
-  wired: "Wired",
-  usb: "USB",
-  hdmi: "HDMI",
-  virtual: "Virtual",
-  other: "Speaker",
-};
-
-export function DeviceKindIcon({ kind, ...p }: IconProps & { kind: DeviceKind }) {
+/** Any kind this page doesn't know (from a newer core) gets the generic speaker. */
+export function DeviceKindIcon({ kind, ...p }: IconProps & { kind: DeviceKind | string }) {
   switch (kind) {
     case "bluetooth":
       return <BluetoothIcon {...p} />;
@@ -266,9 +268,11 @@ export function DeviceKindIcon({ kind, ...p }: IconProps & { kind: DeviceKind })
       return <UsbIcon {...p} />;
     case "hdmi":
       return <ScreenIcon {...p} />;
+    case "network":
+      return <WifiIcon {...p} />;
     case "virtual":
       return <WaveformIcon {...p} />;
-    case "other":
+    default:
       return <SpeakerIcon {...p} />;
   }
 }

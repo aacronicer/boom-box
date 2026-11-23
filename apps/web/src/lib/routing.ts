@@ -4,6 +4,8 @@
 
 import type { Device, DeviceId, SavedRoute, Stream } from "@boombox/protocol";
 
+import { NOTABLE_LATENCY_MS, formatSeconds } from "./format";
+
 /** Picker order: connected devices first, then offline ones, each in the core's order. */
 export function pickerDevices(devices: readonly Device[]): Device[] {
   return [...devices.filter((d) => d.connected), ...devices.filter((d) => !d.connected)];
@@ -154,4 +156,111 @@ export function routeTargets(route: SavedRoute, devices: readonly Device[]): Rou
     const device = byId.get(id);
     return { id, device, name: device?.name ?? id, offline: !device?.connected };
   });
+}
+
+// ----------------------------------------------------------------------
+// Radios and delays
+// ----------------------------------------------------------------------
+
+/** The Bluetooth adapter a device uses, or null (not Bluetooth, unknown, or a core older than v3). */
+export function adapterOf(device: Device): string | null {
+  const adapter = device.kind === "bluetooth" ? device.bluetooth_adapter : null;
+  return typeof adapter === "string" && adapter !== "" ? adapter : null;
+}
+
+/** The distinct Bluetooth adapters among `devices`, in first-seen order. */
+export function bluetoothAdapters(devices: readonly Device[]): string[] {
+  const seen = new Set<string>();
+  for (const d of devices) {
+    const a = adapterOf(d);
+    if (a) seen.add(a);
+  }
+  return [...seen];
+}
+
+/**
+ * Only machines with more than one Bluetooth radio name the adapter on cards
+ * ("Bluetooth · hci1"); on a single-radio machine it would just be jargon.
+ */
+export function showBluetoothAdapters(devices: readonly Device[]): boolean {
+  return bluetoothAdapters(devices).length > 1;
+}
+
+/** "A", "A and B", "A, B and C". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+export interface PickerWarning {
+  kind: "shared_radio" | "slow_member";
+  /** Stable React key. */
+  key: string;
+  text: string;
+}
+
+/**
+ * Heads-ups for the devices checked in the picker:
+ *
+ * - **shared_radio**: two or more connected Bluetooth devices on the same
+ *   adapter share its airtime (on many laptops also the Wi-Fi antenna), so
+ *   playing on all of them may stutter. One warning per crowded adapter. The
+ *   fix suggests another of the machine's adapters only when the pick leaves
+ *   one free; otherwise it suggests buying one.
+ * - **slow_member**: the group waits for its slowest member (the core turns on
+ *   latency compensation), so one Wi-Fi speaker 2 s behind delays every
+ *   device. Shown when the slowest checked device is at least 500 ms behind
+ *   the fastest. A device with an unknown delay counts as having none, since
+ *   that is what local outputs that don't report one are like.
+ */
+export function pickerWarnings(devices: readonly Device[], checkedIds: Iterable<DeviceId>): PickerWarning[] {
+  const checkedSet = new Set(checkedIds);
+  const checked = devices.filter((d) => checkedSet.has(d.id));
+  const warnings: PickerWarning[] = [];
+
+  const byAdapter = new Map<string, Device[]>();
+  for (const d of checked) {
+    const adapter = d.connected ? adapterOf(d) : null;
+    if (!adapter) continue;
+    const list = byAdapter.get(adapter) ?? [];
+    list.push(d);
+    byAdapter.set(adapter, list);
+  }
+  const adapters = bluetoothAdapters(devices);
+  for (const [adapter, members] of byAdapter) {
+    if (members.length < 2) continue;
+    // Moving a device only helps if it lands on an adapter this pick doesn't already use.
+    const spare = adapters.some((a) => a !== adapter && !byAdapter.has(a));
+    const fix = spare
+      ? members.length === 2
+        ? "Pairing one of them with another of your Bluetooth adapters fixes this."
+        : "Pairing some of them with another of your Bluetooth adapters helps."
+      : adapters.length > 1
+        ? "Another USB Bluetooth adapter fixes this."
+        : "A second USB Bluetooth adapter fixes this.";
+    const who =
+      members.length === 2
+        ? `${joinNames(members.map((d) => chipName(d.id, devices)))} share one Bluetooth radio`
+        : `These ${members.length} Bluetooth devices share one radio`;
+    warnings.push({ kind: "shared_radio", key: `radio:${adapter}`, text: `${who} and may stutter. ${fix}` });
+  }
+
+  if (checked.length >= 2) {
+    const delay = (d: Device) =>
+      typeof d.latency_ms === "number" && Number.isFinite(d.latency_ms) ? Math.max(0, d.latency_ms) : 0;
+    let slowest = checked[0] as Device;
+    let fastest = delay(slowest);
+    for (const d of checked) {
+      if (delay(d) > delay(slowest)) slowest = d;
+      fastest = Math.min(fastest, delay(d));
+    }
+    if (delay(slowest) - fastest >= NOTABLE_LATENCY_MS) {
+      warnings.push({
+        kind: "slow_member",
+        key: `slow:${slowest.id}`,
+        text: `${chipName(slowest.id, devices)} plays about ${formatSeconds(delay(slowest))} behind, so the others wait for it. Fine for music, not for video.`,
+      });
+    }
+  }
+  return warnings;
 }

@@ -19,7 +19,7 @@ use ts_rs::TS;
 use crate::model::{AppId, Device, DeviceId, MediaAction, MediaInfo, SavedRoute, Stream, StreamId};
 
 /// Bumped on every breaking protocol change.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// A message from a client to the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

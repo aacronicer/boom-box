@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Device, Stream } from "@boombox/protocol";
 import { useDroppable } from "@dnd-kit/core";
-import { memo } from "react";
+import { type ReactNode, memo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { command } from "../lib/client";
-import { streamTitle } from "../lib/format";
-import { alsoOn, alsoOnLabel } from "../lib/routing";
+import { kindLabel, latencyLabel, streamTitle } from "../lib/format";
+import { adapterOf, alsoOn, alsoOnLabel, showBluetoothAdapters } from "../lib/routing";
 import { useApp } from "../store";
-import { DeviceKindIcon, KIND_LABEL, SpeakersIcon, StarIcon } from "./Icons";
+import { DeviceKindIcon, SpeakersIcon, StarIcon } from "./Icons";
 import { Artwork } from "./StreamCard";
 import { VolumeSlider } from "./VolumeSlider";
 
@@ -47,6 +47,23 @@ function PlayingHere({ streams, device }: { streams: Stream[]; device: Device })
   );
 }
 
+/**
+ * One part of the subtitle, led by a "·". The row is clipped by exactly one
+ * separator's width, so whichever part starts a line has its "·" hidden: a
+ * narrow card wraps cleanly, with no dot hanging at either end of a line, and
+ * each part is short enough never to overflow the column.
+ */
+function Detail({ children, title }: { children: ReactNode; title?: string }) {
+  return (
+    <span className="inline-flex items-center whitespace-nowrap" title={title}>
+      <span aria-hidden="true" className="w-5 shrink-0 text-center">
+        ·
+      </span>
+      {children}
+    </span>
+  );
+}
+
 interface Props {
   device: Device;
   /** A drag is in progress somewhere on the page. */
@@ -56,9 +73,12 @@ interface Props {
 export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) {
   const streams = useApp(useShallow((s) => s.streams.filter((x) => x.device_ids.includes(device.id))));
   const isFallback = useApp((s) => s.fallbackDeviceId === device.id);
+  const showAdapter = useApp((s) => showBluetoothAdapters(s.devices));
   const { setNodeRef, isOver } = useDroppable({ id: deviceDropId(device.id), data: { deviceId: device.id } });
 
   const offline = !device.connected;
+  const adapter = showAdapter ? adapterOf(device) : null;
+  const behind = latencyLabel(device.latency_ms);
 
   return (
     <article
@@ -83,15 +103,26 @@ export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) 
         <div className="min-w-0 flex-1 pt-0.5">
           <h3 className="line-clamp-2 text-[17px] leading-snug font-semibold break-words">{device.name}</h3>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className={`size-1.5 rounded-full ${offline ? "bg-faint" : "bg-ok"}`}
-                aria-hidden="true"
-              />
-              {offline ? "Offline" : "Connected"}
+            <span className="min-w-0 overflow-hidden">
+              <span className="-ml-5 flex flex-wrap items-center gap-y-1">
+                <Detail>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className={`size-1.5 rounded-full ${offline ? "bg-faint" : "bg-ok"}`}
+                      aria-hidden="true"
+                    />
+                    {offline ? "Offline" : "Connected"}
+                  </span>
+                </Detail>
+                <Detail>{kindLabel(device.kind)}</Detail>
+                {adapter && <Detail title="The Bluetooth adapter this device uses">{adapter}</Detail>}
+                {behind && (
+                  <Detail title="How far behind this device plays. Devices playing in a group wait for the slowest one.">
+                    {behind}
+                  </Detail>
+                )}
+              </span>
             </span>
-            <span aria-hidden="true">·</span>
-            <span>{KIND_LABEL[device.kind]}</span>
             {device.is_default && (
               <span className="rounded-full bg-surface-2 px-2 py-0.5 font-semibold text-text ring-1 ring-line">
                 Default

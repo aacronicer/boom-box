@@ -178,6 +178,8 @@ impl Engine {
                         is_default: false,
                         volume: 0,
                         muted: false,
+                        bluetooth_adapter: None,
+                        latency_ms: None,
                     },
                 );
             }
@@ -473,7 +475,11 @@ impl Engine {
                 muted: device.muted,
             });
         }
-        if old.name != device.name || old.kind != device.kind || old.is_default != device.is_default
+        if old.name != device.name
+            || old.kind != device.kind
+            || old.is_default != device.is_default
+            || old.bluetooth_adapter != device.bluetooth_adapter
+            || old.latency_ms != device.latency_ms
         {
             if old.name != device.name || old.kind != device.kind {
                 self.remember(&device);

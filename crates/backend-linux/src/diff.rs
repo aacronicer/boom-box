@@ -76,6 +76,7 @@ mod tests {
             props: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             volumes: vec![1.0, 1.0],
             mute: false,
+            latency: None,
         }
     }
 

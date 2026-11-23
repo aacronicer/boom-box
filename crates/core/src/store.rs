@@ -77,6 +77,7 @@ fn kind_to_str(kind: DeviceKind) -> &'static str {
         DeviceKind::Wired => "wired",
         DeviceKind::Usb => "usb",
         DeviceKind::Hdmi => "hdmi",
+        DeviceKind::Network => "network",
         DeviceKind::Virtual => "virtual",
         DeviceKind::Other => "other",
     }
@@ -88,6 +89,7 @@ fn kind_from_str(s: &str) -> DeviceKind {
         "wired" => DeviceKind::Wired,
         "usb" => DeviceKind::Usb,
         "hdmi" => DeviceKind::Hdmi,
+        "network" => DeviceKind::Network,
         "virtual" => DeviceKind::Virtual,
         _ => DeviceKind::Other,
     }
