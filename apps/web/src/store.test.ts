@@ -2,7 +2,7 @@
 import type { Device, Event, MediaInfo, SavedRoute, Stream } from "@boombox/protocol";
 import { describe, expect, test } from "bun:test";
 
-import { type CoreState, MAX_TOASTS, addToast, applyEvent, initialCoreState, removeToast } from "./store";
+import { type CoreState, MAX_TOASTS, addToast, applyEvent, initialCoreState, removeToast, useApp } from "./store";
 
 const device = (id: string, over: Partial<Device> = {}): Device => ({
   id,
@@ -33,20 +33,21 @@ const stream = (id: string, over: Partial<Stream> = {}): Stream => ({
   app_name: `App ${id}`,
   title: null,
   icon: null,
-  device_id: "a",
+  device_ids: ["a"],
   volume: 80,
   muted: false,
   media: null,
   ...over,
 });
 
-const route: SavedRoute = { app_id: "app1", app_name: "App 1", device_id: "b", volume: null };
+const route: SavedRoute = { app_id: "app1", app_name: "App 1", device_ids: ["b"], volume: null };
+const groupRoute: SavedRoute = { app_id: "app2", app_name: "App 2", device_ids: ["a", "b", "c"], volume: 60 };
 
 function base(): CoreState {
   return applyEvent(initialCoreState, {
     type: "snapshot",
     devices: [device("a", { is_default: true }), device("b"), device("c", { connected: false })],
-    streams: [stream("1"), stream("2", { device_id: "b" })],
+    streams: [stream("1"), stream("2", { device_ids: ["b"] })],
     routes: [],
     fallback_device_id: null,
   });
@@ -56,7 +57,7 @@ const ids = (list: { id: string }[]) => list.map((x) => x.id);
 
 describe("applyEvent", () => {
   test("welcome stores the server name", () => {
-    const s = applyEvent(initialCoreState, { type: "welcome", server_name: "desk", protocol_version: 1 });
+    const s = applyEvent(initialCoreState, { type: "welcome", server_name: "desk", protocol_version: 2 });
     expect(s.serverName).toBe("desk");
   });
 
@@ -118,11 +119,21 @@ describe("applyEvent", () => {
   });
 
   test("route_changed moves the stream and sets its volume", () => {
-    let s = applyEvent(base(), { type: "route_changed", stream_id: "1", device_id: "b", volume: 42 });
-    expect(s.streams[0]).toMatchObject({ device_id: "b", volume: 42 });
-    s = applyEvent(s, { type: "route_changed", stream_id: "1", device_id: null, volume: 42 });
-    expect(s.streams[0]?.device_id).toBeNull();
-    expect(applyEvent(s, { type: "route_changed", stream_id: "x", device_id: "a", volume: 1 })).toBe(s);
+    let s = applyEvent(base(), { type: "route_changed", stream_id: "1", device_ids: ["b"], volume: 42 });
+    expect(s.streams[0]).toMatchObject({ device_ids: ["b"], volume: 42 });
+    s = applyEvent(s, { type: "route_changed", stream_id: "1", device_ids: [], volume: 42 });
+    expect(s.streams[0]?.device_ids).toEqual([]);
+    expect(applyEvent(s, { type: "route_changed", stream_id: "x", device_ids: ["a"], volume: 1 })).toBe(s);
+  });
+
+  test("route_changed with a set puts the stream on every device of the group", () => {
+    let s = applyEvent(base(), { type: "route_changed", stream_id: "1", device_ids: ["a", "b"], volume: 70 });
+    expect(s.streams[0]).toMatchObject({ device_ids: ["a", "b"], volume: 70 });
+    expect(s.streams.filter((x) => x.device_ids.includes("b")).map((x) => x.id)).toEqual(["1", "2"]);
+    // One member drops: the core sends the remaining set.
+    s = applyEvent(s, { type: "route_changed", stream_id: "1", device_ids: ["a"], volume: 70 });
+    expect(s.streams[0]?.device_ids).toEqual(["a"]);
+    expect(s.streams[1]?.device_ids).toEqual(["b"]);
   });
 
   test("track_changed sets and clears media", () => {
@@ -153,6 +164,15 @@ describe("applyEvent", () => {
   test("routes_changed replaces the table", () => {
     const s = applyEvent(base(), { type: "routes_changed", routes: [route] });
     expect(s.routes).toEqual([route]);
+  });
+
+  test("routes_changed keeps multi-device routes, then drops forgotten ones", () => {
+    let s = applyEvent(base(), { type: "routes_changed", routes: [route, groupRoute] });
+    expect(s.routes.map((r) => r.device_ids)).toEqual([["b"], ["a", "b", "c"]]);
+    s = applyEvent(s, { type: "routes_changed", routes: [groupRoute] });
+    expect(s.routes).toEqual([groupRoute]);
+    s = applyEvent(s, { type: "routes_changed", routes: [] });
+    expect(s.routes).toEqual([]);
   });
 
   test("fallback_changed sets and clears the fallback", () => {
@@ -246,12 +266,36 @@ describe("applyEvent", () => {
     const frozen = JSON.stringify(s);
     const events: Event[] = [
       { type: "device_disconnected", device_id: "a" },
-      { type: "route_changed", stream_id: "1", device_id: "c", volume: 1 },
+      { type: "route_changed", stream_id: "1", device_ids: ["b", "c"], volume: 1 },
       { type: "volume_changed", target: { device: "a" }, level: 0, muted: true },
       { type: "track_changed", stream_id: "1", media },
       { type: "stream_ended", stream_id: "2" },
     ];
     for (const e of events) applyEvent(s, e);
     expect(JSON.stringify(s)).toBe(frozen);
+  });
+});
+
+describe("device picker state", () => {
+  test("opens for a stream and closes when that stream ends", () => {
+    const { dispatch, openPicker, closePicker, resetCore } = useApp.getState();
+    resetCore();
+    dispatch({
+      type: "snapshot",
+      devices: [device("a")],
+      streams: [stream("1"), stream("2")],
+      routes: [],
+      fallback_device_id: null,
+    });
+    openPicker("1");
+    expect(useApp.getState().pickerStreamId).toBe("1");
+    dispatch({ type: "stream_ended", stream_id: "2" });
+    expect(useApp.getState().pickerStreamId).toBe("1");
+    dispatch({ type: "stream_ended", stream_id: "1" });
+    expect(useApp.getState().pickerStreamId).toBeNull();
+    openPicker("x");
+    closePicker();
+    expect(useApp.getState().pickerStreamId).toBeNull();
+    resetCore();
   });
 });

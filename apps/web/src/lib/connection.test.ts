@@ -79,7 +79,7 @@ class FakeTimers implements Timers {
   }
 }
 
-const welcome: Event = { type: "welcome", server_name: "desk", protocol_version: 1 };
+const welcome: Event = { type: "welcome", server_name: "desk", protocol_version: 2 };
 
 let sockets: MockSocket[];
 let events: Event[];
@@ -307,7 +307,7 @@ describe("requests", () => {
 
   test("error rejects with the core's message", async () => {
     const c = online();
-    const p = c.send({ type: "route", stream_id: "9", device_id: "x" });
+    const p = c.send({ type: "route", stream_id: "9", device_ids: ["x"] });
     last().receive({ type: "error", req_id: 1, message: "unknown stream 9" });
     const err = await p.catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CommandError);

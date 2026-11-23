@@ -145,7 +145,7 @@ export function applyEvent(state: CoreState, event: Event, now: number = Date.no
     case "route_changed": {
       const streams = patch(state.streams, event.stream_id, (s) => ({
         ...s,
-        device_id: event.device_id,
+        device_ids: event.device_ids,
         volume: event.volume,
       }));
       return streams === state.streams ? state : { ...state, streams };
@@ -218,8 +218,8 @@ export interface AppState extends CoreState {
   status: ConnectionStatus;
   /** Set while the page is exchanging a `/pair?code=` for a token. */
   pairingIn: { phase: "idle" } | { phase: "working" } | { phase: "failed"; message: string };
-  /** Tap-to-route: the stream whose "Move" button was tapped. */
-  movingStreamId: StreamId | null;
+  /** The stream whose device picker is open, if any. */
+  pickerStreamId: StreamId | null;
 
   dispatch: (event: Event) => void;
   setStatus: (status: ConnectionStatus) => void;
@@ -227,8 +227,8 @@ export interface AppState extends CoreState {
   dismissToast: (id: number) => void;
   setPairing: (pairing: PairingState) => void;
   setPairingIn: (p: AppState["pairingIn"]) => void;
-  startMove: (streamId: StreamId) => void;
-  cancelMove: () => void;
+  openPicker: (streamId: StreamId) => void;
+  closePicker: () => void;
   /** Forget everything from the core (e.g. after the token was rejected). */
   resetCore: () => void;
 }
@@ -237,25 +237,23 @@ export const useApp = create<AppState>()((set) => ({
   ...initialCoreState,
   status: "connecting",
   pairingIn: { phase: "idle" },
-  movingStreamId: null,
+  pickerStreamId: null,
 
   dispatch: (event) =>
     set((s) => {
       const next = applyEvent(s, event);
       if (next === s) return s;
-      // Drop tap-to-route if its stream went away.
-      const moving =
-        s.movingStreamId && !next.streams.some((x) => x.id === s.movingStreamId)
-          ? null
-          : s.movingStreamId;
-      return { ...next, movingStreamId: moving };
+      // Close the device picker if its stream went away.
+      const picker =
+        s.pickerStreamId && !next.streams.some((x) => x.id === s.pickerStreamId) ? null : s.pickerStreamId;
+      return { ...next, pickerStreamId: picker };
     }),
   setStatus: (status) => set({ status }),
   toast: (level, text) => set((s) => addToast(s, level, text, Date.now())),
   dismissToast: (id) => set((s) => removeToast(s, id)),
   setPairing: (pairing) => set({ pairing }),
   setPairingIn: (pairingIn) => set({ pairingIn }),
-  startMove: (movingStreamId) => set({ movingStreamId }),
-  cancelMove: () => set({ movingStreamId: null }),
-  resetCore: () => set({ ...initialCoreState, movingStreamId: null }),
+  openPicker: (pickerStreamId) => set({ pickerStreamId }),
+  closePicker: () => set({ pickerStreamId: null }),
+  resetCore: () => set({ ...initialCoreState, pickerStreamId: null }),
 }));

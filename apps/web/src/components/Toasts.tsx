@@ -41,15 +41,13 @@ function ToastItem({ toast }: { toast: Toast }) {
   );
 }
 
-/** Bottom-of-screen toasts; `lifted` moves them above the move banner. */
-export function Toasts({ lifted }: { lifted: boolean }) {
+/** Bottom-of-screen toasts. */
+export function Toasts() {
   const toasts = useApp((s) => s.toasts);
   return (
     <ol
       aria-label="Notifications"
-      className={`safe-x pointer-events-none fixed inset-x-0 z-50 mx-auto flex max-w-md flex-col gap-2 transition-[bottom] ${
-        lifted ? "bottom-[calc(6rem+env(safe-area-inset-bottom))]" : "bottom-[calc(1rem+env(safe-area-inset-bottom))]"
-      }`}
+      className="safe-x pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md flex-col gap-2"
     >
       {toasts.map((t) => (
         <ToastItem key={t.id} toast={t} />

@@ -72,6 +72,17 @@ export const SpeakerIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Two speakers: "all devices" and groups. */
+export const SpeakersIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect width="10" height="16" x="2" y="5" rx="2" />
+    <circle cx="7" cy="14" r="2.5" />
+    <path d="M7 8.5h.01" />
+    <path d="M15 5h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5" />
+    <path d="M17.5 11.5a2.5 2.5 0 0 1 0 5" />
+  </Svg>
+);
+
 export const PlayIcon = (p: IconProps) => (
   <Svg {...p} fill="currentColor" stroke="none">
     <path d="M7 4.5v15a1 1 0 0 0 1.53.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5Z" />

@@ -1,6 +1,6 @@
 {
   "name": "@boombox/protocol",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Boom Box WebSocket protocol types, generated from the Rust core with ts-rs",
   "license": "Apache-2.0",
   "private": true,
