@@ -85,6 +85,8 @@ One Rust core owns all routing state; every UI is a client, and each OS is a plu
 
 Clients never call the OS directly. Each backend implements the same `AudioBackend` trait, so supporting a new OS means adding one crate.
 
+**Desktop app.** The Tauri app (`apps/desktop`) runs the core in its own process via `boomboxd::start` and opens a window on `http://127.0.0.1:47800/`, the same UI the phone gets. The window has no Tauri IPC; it is a WebSocket client like any other. Closing the window hides it to the tray (menu: Open, Connect phone…, Start with computer, Quit). A second launch focuses the running app. If a core already holds the port (e.g. `boomboxd` in a terminal), the app attaches to it with the local token instead of starting another. Linux build needs `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`.
+
 ## Tech stack
 
 Rust on the native side, TypeScript on the UI side; one UI codebase serves the desktop window and the phone.
@@ -121,7 +123,7 @@ Rust on the native side, TypeScript on the UI side; one UI codebase serves the d
 ```
 boom-box/
   apps/
-    desktop/        Tauri 2 shell (tray app + window)
+    desktop/        Tauri 2 app: embeds the core, tray icon + window (`bun run dev`)
     web/            React/Svelte UI: desktop window AND phone PWA
     mobile/         (v2) Expo / React Native app
   crates/
@@ -131,7 +133,7 @@ boom-box/
     backend-win/    WASAPI, audio policy, SMTC
     backend-mac/    CoreAudio + ScreenCaptureKit
     player/         built-in player (mpv + yt-dlp)
-    daemon/         `boomboxd` binary: wires engine + backend + API (also `--backend mock`)
+    daemon/         core service library (`boomboxd::start`) + `boomboxd` CLI (also `--backend mock`)
   packages/
     protocol/       TS types generated from Rust (single source of truth)
   docs/

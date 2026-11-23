@@ -5,10 +5,21 @@ wired headphones, USB DAC), all at once, controlled from your desktop or your ph
 
 > Status: early development (Phase 1, Linux/PipeWire). Not ready for daily use yet.
 
+## Run the desktop app (Linux)
+
+```sh
+bun install
+cd apps/desktop && bun run dev        # builds the UI, starts Boom Box with a tray icon
+bun run tauri build --bundles deb     # installable package in target/release/bundle/deb
+```
+
+The app runs the core itself; closing the window keeps it in the tray.
+
 ## Build (Linux)
 
 Requirements: Rust 1.85+, PipeWire with WirePlumber, `libpipewire-0.3-dev`,
-`clang` + `libclang-dev` (for PipeWire bindings), and [Bun](https://bun.sh) for the web UI.
+`clang` + `libclang-dev` (for PipeWire bindings), [Bun](https://bun.sh) for the web UI, and for
+the desktop app `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`.
 
 ```sh
 bun install && (cd apps/web && bun run build)   # web UI -> apps/web/dist

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "boombox-desktop"
+description = "Boom Box desktop app: tray icon and window, with the core built in"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+default-run = "boombox"
+
+[[bin]]
+name = "boombox"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+boomboxd = { path = "../../../crates/daemon", default-features = false, features = ["pipewire"] }
+tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2.7"
+tauri-plugin-single-instance = "2.5"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[features]
+# Tauri's CLI toggles this for `tauri dev` / `tauri build`.
+custom-protocol = ["tauri/custom-protocol"]

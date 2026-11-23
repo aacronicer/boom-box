@@ -1,26 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `boomboxd`: the Boom Box core service. Loads the OS audio backend, runs the
-//! routing engine and serves the HTTP + WebSocket API that every UI talks to.
+//! `boomboxd`: run the Boom Box core from a terminal. The desktop app embeds the
+//! same core (see the library in `lib.rs`).
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use boombox_api::{ApiConfig, ApiServer};
-use boombox_core::{AudioBackend, Engine, Store};
-use clap::{Parser, ValueEnum};
-use tracing::{info, warn};
+use boomboxd::{BackendKind, CoreOptions};
+use clap::Parser;
+use tracing::info;
 use tracing_subscriber::EnvFilter;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
-enum BackendKind {
-    /// The native backend for this OS.
-    #[default]
-    Auto,
-    /// Fake devices and streams, no audio hardware needed (UI development, demos).
-    Mock,
-}
 
 /// Boom Box core service: routes each app's audio to the device you choose.
 #[derive(Debug, Parser)]
@@ -72,54 +61,29 @@ async fn main() -> Result<()> {
         .init();
     let args = Args::parse();
 
-    let data_dir = match &args.data_dir {
-        Some(d) => d.clone(),
-        None => dirs::data_dir().context("no data directory; pass --data-dir")?.join("boombox"),
-    };
-    std::fs::create_dir_all(&data_dir)
-        .with_context(|| format!("creating data directory {}", data_dir.display()))?;
-
-    // The mock backend gets its own database so fake devices never mix with real ones.
-    let db_name = if args.backend == BackendKind::Mock { "boombox-mock.db" } else { "boombox.db" };
-    let db_path = data_dir.join(db_name);
-    let store = Arc::new(
-        Store::open(&db_path).with_context(|| format!("opening database {}", db_path.display()))?,
-    );
-    info!(path = %db_path.display(), "database open");
-
-    let backend = load_backend(args.backend).await?;
-    info!(backend = backend.name(), "audio backend loaded");
-    let engine = Engine::start(backend, store.clone()).await.context("starting routing engine")?;
-
-    let server_name = args.name.clone().unwrap_or_else(default_server_name);
-    let web_dir = args.web_dir.clone().or_else(find_web_dir);
-    match &web_dir {
-        Some(d) => info!(path = %d.display(), "serving web UI"),
-        None => warn!("web UI not found; build it with `bun run build` in apps/web or pass --web-dir"),
-    }
-
-    let api = ApiServer::new(
-        engine,
-        store,
-        ApiConfig {
-            bind: args.bind,
-            web_dir,
-            server_name: server_name.clone(),
-            mdns: !args.no_mdns,
-            data_dir: data_dir.clone(),
-            public_host: args.public_host.clone(),
-        },
-    );
-    let local_token = api.ensure_local_token().context("creating the local token")?;
-    let bound = api.bind().await.with_context(|| format!("binding {}", args.bind))?;
-    let port = bound.local_addr().port();
-    info!(%server_name, addr = %bound.local_addr(), "Boom Box core listening");
+    let mut core = boomboxd::start(CoreOptions {
+        bind: args.bind,
+        backend: args.backend,
+        data_dir: args.data_dir,
+        web_dir: args.web_dir,
+        name: args.name,
+        public_host: args.public_host,
+        mdns: !args.no_mdns,
+    })
+    .await
+    .map_err(|e| {
+        if boomboxd::is_addr_in_use(&e) {
+            e.context("the port is taken; is Boom Box already running (desktop app or another boomboxd)?")
+        } else {
+            e
+        }
+    })?;
 
     if args.local_url {
-        println!("\nOpen Boom Box on this computer:\n  http://127.0.0.1:{port}/#token={local_token}\n");
+        println!("\nOpen Boom Box on this computer:\n  {}\n", core.local_url());
     }
     if args.pair {
-        let pairing = api.create_pairing(port).context("creating a pairing code")?;
+        let pairing = core.create_pairing().context("creating a pairing code")?;
         println!(
             "\nScan with your phone to pair (expires in {} min):\n{}\n  {}\n",
             pairing.expires_in_secs / 60,
@@ -128,52 +92,13 @@ async fn main() -> Result<()> {
         );
     }
 
-    bound.run(shutdown_signal()).await?;
+    tokio::select! {
+        result = core.wait() => return result,
+        () = shutdown_signal() => {}
+    }
+    core.shutdown().await?;
     info!("Boom Box core stopped");
     Ok(())
-}
-
-async fn load_backend(kind: BackendKind) -> Result<Arc<dyn AudioBackend>> {
-    match kind {
-        BackendKind::Mock => Ok(Arc::new(boombox_core::mock::MockBackend::demo())),
-        BackendKind::Auto => native_backend().await,
-    }
-}
-
-#[cfg(all(target_os = "linux", feature = "pipewire"))]
-async fn native_backend() -> Result<Arc<dyn AudioBackend>> {
-    let backend = boombox_backend_linux::PipeWireBackend::start()
-        .await
-        .context("connecting to PipeWire (is the PipeWire daemon running?)")?;
-    Ok(backend)
-}
-
-#[cfg(not(all(target_os = "linux", feature = "pipewire")))]
-async fn native_backend() -> Result<Arc<dyn AudioBackend>> {
-    anyhow::bail!(
-        "this build has no native audio backend for {}; use --backend mock",
-        std::env::consts::OS
-    )
-}
-
-fn default_server_name() -> String {
-    std::fs::read_to_string("/etc/hostname")
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Boom Box".to_owned())
-}
-
-/// `apps/web/dist` next to the current directory or the executable's repo checkout.
-fn find_web_dir() -> Option<PathBuf> {
-    let mut candidates = vec![PathBuf::from("apps/web/dist")];
-    if let Ok(exe) = std::env::current_exe() {
-        // target/{debug,release}/boomboxd -> repo root
-        if let Some(root) = exe.parent().and_then(Path::parent).and_then(Path::parent) {
-            candidates.push(root.join("apps/web/dist"));
-        }
-    }
-    candidates.into_iter().find(|p| p.join("index.html").is_file())
 }
 
 async fn shutdown_signal() {

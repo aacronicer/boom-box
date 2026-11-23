@@ -18,6 +18,33 @@ import {
 } from "./session";
 
 let connection: Connection | null = null;
+/** Set by `#pair` (the desktop tray's "Connect phone…"); opens the QR once online. */
+let pairWhenOnline = false;
+
+function openPendingPairing(): void {
+  if (pairWhenOnline && useApp.getState().status === "online") {
+    pairWhenOnline = false;
+    requestPairing();
+  }
+}
+
+/**
+ * Handles one-shot actions in the URL fragment (`#pair`, possibly combined
+ * with `#token=…&pair` on first load). `boot` strips the fragment itself.
+ */
+function consumeHashActions(hash: string): void {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  if (!params.has("pair")) return;
+  pairWhenOnline = true;
+  openPendingPairing();
+}
+
+function onHashChange(): void {
+  const hash = window.location.hash;
+  if (!hash) return;
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  consumeHashActions(hash);
+}
 
 function connect(token: string): void {
   connection?.stop();
@@ -28,6 +55,7 @@ function connect(token: string): void {
     onEvent: (event) => {
       if (event.type === "welcome") saveServerName(event.server_name);
       useApp.getState().dispatch(event);
+      if (event.type === "snapshot") openPendingPairing();
     },
     onStatus: (status) => useApp.getState().setStatus(status),
     onAuthFailed: () => {
@@ -75,11 +103,14 @@ export async function boot(): Promise<void> {
   const store = useApp.getState();
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("online", wake);
+  window.addEventListener("hashchange", onHashChange);
 
-  const hashToken = tokenFromHash(window.location.hash);
-  if (hashToken) {
-    saveToken(hashToken);
+  const initialHash = window.location.hash;
+  const hashToken = tokenFromHash(initialHash);
+  if (hashToken) saveToken(hashToken);
+  if (initialHash) {
     history.replaceState(null, "", window.location.pathname + window.location.search);
+    consumeHashActions(initialHash);
   }
 
   let token = hashToken;
