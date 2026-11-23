@@ -1,0 +1,323 @@
+# Boom Box — Development Reference
+
+As of 2026-11-23 · Owner: Aacronicer
+
+> Source of truth for building Boom Box. Keep this file in the repo (`docs/BOOMBOX_REFERENCE.md`) and tick the **Progress tracker** as features land.
+> Visual flowchart: [Boom Box — How the App Works](https://claude.ai/artifact/J45dF1wkYDG9KLjFGzF5jU) · Editable doc: [Boom Box — Development Reference](https://claude.ai/artifact/NBzCTA6pKsXcS162aK5Wjs)
+
+## Overview
+
+Boom Box is an open-source, cross-platform app that sends each media stream to the output device you choose, all controlled from one place: the PC or your phone.
+
+- **Problem:** phones and PCs mix every app into one stream and send it to one "default" device. You can't play Spotify on a Bluetooth speaker, a movie on wired headphones and a game on a second headset at the same time without fighting the OS.
+- **Goal:** one control point (desktop window or phone remote) where every playing app and every connected device shows up as a card, and you drag a stream onto a device to route it. Like Spotify Connect, but for any app.
+- **Gap it fills:** existing tools are single-platform (SonicRoute, EarTrumpet on Windows, audiolane on macOS, Helvum on Linux) or pro audio graphs (Splitwave). None is a simple, cross-platform, phone-controllable stream-to-device manager.
+- **Name:** Boom Box (earlier working names Audio Router and Patchwire were dropped; Patchwire is an existing Linux project).
+- **License:** Apache 2.0.
+
+## How audio works today
+
+The hardware already supports many outputs at once; the bottleneck is the OS audio server in the middle, which merges every app into one mix for one default device.
+
+1. **Apps** (Spotify, a browser, a game) just say "play this sound". They don't choose a device.
+2. **OS audio server** mixes and routes. This is where Boom Box works: WASAPI on Windows, CoreAudio on macOS, PipeWire on Linux, AudioFlinger on Android.
+3. **Device drivers** feed Bluetooth (A2DP), wired jacks and USB DACs. If three devices are connected, the OS can see all three.
+
+| OS | Per-app routing support | What Boom Box must do |
+| --- | --- | --- |
+| Linux (PipeWire) | Full, per stream | Relink stream nodes to sinks. Easiest. |
+| Windows | Partial, per app | Set each app's output via the undocumented audio policy interface (as EarTrumpet does). |
+| macOS | None native | Capture each app's audio (ScreenCaptureKit) and replay it to the chosen device. Hardest; adds latency. |
+| Android / iOS | Almost none | Out of scope for routing. The phone is the remote (and later an output). |
+
+Bluetooth limits: classic Bluetooth audio is one-to-one per stream, and several streams from one adapter can stutter on a busy 2.4 GHz band. A second USB Bluetooth dongle or a USB DAC adds outputs without more radio load.
+
+## Features
+
+The MVP is per-app routing plus a phone remote; everything else builds on that core.
+
+| Feature | What it does | Release |
+| --- | --- | --- |
+| Device discovery | Lists every output (Bluetooth, wired, USB) with live hotplug | MVP |
+| Stream discovery | Shows which apps are playing, with title, artwork and play state from OS media sessions | MVP |
+| Per-app routing | Drag a stream onto a device; independent volume per route | MVP |
+| Saved routes | A route auto-applies next time the app plays and the device is connected | MVP |
+| Phone remote (PWA) | Same cards on the phone, paired by QR code, live over WebSocket | MVP |
+| Media control | Play, pause, next on any app through OS media sessions | MVP |
+| Fallback and restore | A device drops: its streams move to a fallback; it reconnects: they move back | MVP |
+| Built-in player | Play a file or URL (yt-dlp) straight to a chosen device via mpv | v1 |
+| Profiles | Save a whole setup ("Movie night") and apply it in one tap | v1 |
+| Native mobile app | Background discovery, lock-screen controls, widgets | v2 |
+| Phone as speaker | Stream audio to the phone over Wi-Fi so it becomes another output | v2 |
+| Remote access | Control from outside the home network via a relay | v2 |
+
+## Architecture
+
+One Rust core owns all routing state; every UI is a client, and each OS is a pluggable backend.
+
+```
+ ┌────────────────┐   ┌────────────────┐   ┌────────────────────┐
+ │ Desktop window │   │  Phone remote  │   │ Native mobile app  │
+ │ Tauri 2 shell  │   │ PWA (by core)  │   │ v2: Expo / RN      │
+ └───────┬────────┘   └───────┬────────┘   └─────────┬──────────┘
+         │   JSON over WebSocket (paired token)      │
+ ┌───────▼────────────────────▼──────────────────────▼──────────┐
+ │                 Boom Box core (Rust daemon)                   │
+ │  ┌────────────┐ ┌────────────────┐ ┌──────────┐ ┌──────────┐ │
+ │  │ API server │ │ ROUTING ENGINE │ │ Local DB │ │  Player  │ │
+ │  │ axum + WS  │ │ routes, volume │ │ routes,  │ │ mpv +    │ │
+ │  │ mDNS, QR   │ │ fallback       │ │ profiles │ │ yt-dlp   │ │
+ │  └────────────┘ └────────────────┘ └──────────┘ └──────────┘ │
+ │  ┌──────────────────────────────────────────────────────────┐ │
+ │  │ AudioBackend trait: devices, streams, route, volume,     │ │
+ │  │ events                                                   │ │
+ │  └──────────────────────────────────────────────────────────┘ │
+ └───────┬────────────────────┬──────────────────────┬──────────┘
+ ┌───────▼────────┐   ┌───────▼────────┐   ┌─────────▼──────────┐
+ │ Linux backend  │   │Windows backend │   │  macOS backend     │
+ │ PipeWire+MPRIS │   │WASAPI, policy, │   │ CoreAudio +        │
+ │                │   │SMTC            │   │ ScreenCaptureKit   │
+ └───────┬────────┘   └───────┬────────┘   └─────────┬──────────┘
+ ┌───────▼────────────────────▼──────────────────────▼──────────┐
+ │   OS audio server → Bluetooth, wired and USB outputs          │
+ └───────────────────────────────────────────────────────────────┘
+```
+
+Clients never call the OS directly. Each backend implements the same `AudioBackend` trait, so supporting a new OS means adding one crate.
+
+## Tech stack
+
+Rust on the native side, TypeScript on the UI side; one UI codebase serves the desktop window and the phone.
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Desktop shell | Tauri 2 | ~10 MB binaries vs ~150 MB for Electron; tray, updater built in |
+| Core runtime | Rust + tokio | Binds cleanly to native C, COM and Objective-C audio APIs |
+| API server | axum (HTTP + WebSocket) | Serves the PWA and the live control channel from one process |
+| Discovery | mdns-sd crate | Pure-Rust mDNS so the phone finds the PC automatically |
+| Pairing | qrcode crate + random token | Desktop shows a QR; phone scans it; token stored |
+| Storage | SQLite (rusqlite, bundled) | Routes, remembered devices, settings, paired clients (token hashes) |
+| Shared types | ts-rs | Rust structs generate TS types; phone and desktop never drift |
+| Logging | tracing | Needed for debugging flaky Bluetooth |
+| UI | React + TypeScript + Vite + Tailwind, built with Bun | Shared by desktop window and PWA |
+| UI state | Zustand, synced over WebSocket | Small, simple, live |
+| Phone v1 | PWA (vite-plugin-pwa) | No app store; Android and iOS on day one |
+| Phone v2 | Expo / React Native + react-native-zeroconf | Background discovery, lock-screen controls |
+| Player mode | mpv (JSON IPC) + yt-dlp sidecar | Same on every OS; any format or URL |
+| Phone as speaker | Opus over WebRTC (webrtc-rs) | Low-latency audio to the phone |
+| Relay (later) | Cloudflare Workers + Durable Objects | No port forwarding; Tailscale as a stopgap |
+| Shipping | GitHub Actions + tauri-action | .msi, .dmg, .AppImage, .deb per release tag |
+
+### OS backends
+
+| OS | Devices and routing | Media control |
+| --- | --- | --- |
+| Linux | `pipewire` crate (pipewire-rs) | MPRIS over D-Bus (`zbus` or `mpris` crate) |
+| Windows | `windows` crate: WASAPI enumeration, audio sessions, `IAudioPolicyConfig` for per-app output (undocumented; may break with updates) | SMTC (`GlobalSystemMediaTransportControlsSessionManager`) |
+| macOS | `objc2` bindings: ScreenCaptureKit capture, replay with `cpal` | MediaRemote is private and increasingly locked down; expect limited support |
+
+## Repo layout
+
+```
+boom-box/
+  apps/
+    desktop/        Tauri 2 shell (tray app + window)
+    web/            React/Svelte UI: desktop window AND phone PWA
+    mobile/         (v2) Expo / React Native app
+  crates/
+    core/           routing engine, device + stream model, profiles
+    api/            axum HTTP + WebSocket server, pairing, mDNS
+    backend-linux/  PipeWire + MPRIS
+    backend-win/    WASAPI, audio policy, SMTC
+    backend-mac/    CoreAudio + ScreenCaptureKit
+    player/         built-in player (mpv + yt-dlp)
+    daemon/         `boomboxd` binary: wires engine + backend + API (also `--backend mock`)
+  packages/
+    protocol/       TS types generated from Rust (single source of truth)
+  docs/
+    BOOMBOX_REFERENCE.md   this file
+  CLAUDE.md         instructions for Claude Code
+  LICENSE           Apache 2.0
+  NOTICE
+  TRADEMARKS.md
+  CONTRIBUTING.md   DCO sign-off rules
+```
+
+Each backend crate implements one shared Rust trait (`AudioBackend`: list devices, list streams, route, set volume, subscribe to events), so the core never touches OS code directly.
+
+## Runtime flow
+
+The core watches devices and apps, keeps a routing table and enforces it through the OS; every screen is just a remote.
+
+1. **Install and launch.** Tray icon appears. The core starts as a background service, detects the OS, loads the matching backend, opens the local DB. macOS asks for screen and audio capture permission.
+2. **Find devices.** The backend asks the OS audio server for every output, gives each a stable ID, name and type, and subscribes to hotplug events.
+3. **Find streams.** The backend lists active audio sessions and reads OS media sessions (title, artwork, state), then matches them by app. The UI shows device cards and stream cards.
+4. **Route a stream.** You drag a stream onto a device. The UI sends `route {stream, device}`. If the device is offline, the route is saved for later and a toast says so. Otherwise the backend applies it (Linux: relink PipeWire node; Windows: set the app's output; macOS: capture and replay), the route is saved, and a `route_changed` event updates every screen.
+5. **Route more.** Each route is independent, with its own volume. The core keeps a table like `spotify → jbl 70%`, `chrome → speakers 50%`.
+6. **Built-in player (optional).** Paste a URL or pick a file and a device. yt-dlp resolves URLs, the core spawns `mpv --audio-device=<id>`, controls it over IPC, and it shows up as a normal stream card.
+7. **Pair the phone.** The core advertises itself over mDNS. You click Connect phone; a QR code holds the PC's address and a one-time token. The phone scans it; a valid token is swapped for a long-lived one stored on both sides. Unpaired devices are rejected.
+8. **Control from the phone.** The phone holds a WebSocket. Commands go phone → core (`route`, `volume`, `play`, `next`); events go core → phone (`device_connected`, `track_changed`, `volume_changed`). Play, pause and next go through OS media sessions, so they work with any app.
+9. **Profiles.** A profile is a saved routing table plus volumes. Applying it replays each route; missing devices are skipped and flagged.
+10. **When things change.** A device disconnects: its streams move to the fallback device and a toast says so. It reconnects: saved routes are re-applied and streams move back.
+11. **Background.** Closing the window leaves the core running in the tray; it starts with the computer. The window is just one more client, like the phone.
+
+## Protocol
+
+All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **1**.
+
+**Discovery.** The core advertises an mDNS service (`_boombox._tcp`) with the machine name and API port.
+
+**Pairing.**
+
+1. Desktop sends `create_pairing`; the core answers `pairing` with a QR code encoding `http://<lan-ip>:<port>/pair?code=<one-time-code>`.
+2. Phone opens it and calls `POST /pair` with the code and a device name.
+3. Core checks the code (single use, short expiry) and returns a long-lived client token. Only a SHA-256 hash of the token is stored.
+4. Phone opens `ws://<lan-ip>:<port>/ws` and sends `auth {token}` as its first message. Unknown tokens are rejected and the socket is closed.
+
+The desktop window authenticates the same way, with a local token the daemon writes to its data directory.
+
+**Requests.** Any command may carry an optional `req_id` (number); the core answers that command with `ack {req_id}` or `error {req_id, message}`.
+
+**Commands (client → core)**
+
+| Message | Payload |
+| --- | --- |
+| `auth` | `token` (must be the first message) |
+| `route` | `stream_id`, `device_id`. Routes the stream's whole app and saves it; offline device = saved for later |
+| `unroute` | `stream_id` (forget the app's route, back to default device) |
+| `forget_route` | `app_id` (delete a saved route only) |
+| `set_volume` | `target`: `{"stream": id}` or `{"device": id}`, `level` 0–100 |
+| `media` | `stream_id`, `action`: `play`, `pause`, `play_pause`, `next`, `previous` |
+| `set_fallback` | `device_id` or `null` (OS default) |
+| `create_pairing` | — (answered with `pairing`) |
+| `play_media` | `source` (file or URL), `device_id` *(phase 3, not yet defined)* |
+| `apply_profile` / `save_profile` | `profile_id` / `name` *(phase 3, not yet defined)* |
+
+**Events (core → clients)**
+
+| Message | Payload |
+| --- | --- |
+| `welcome` | `server_name`, `protocol_version` (after a valid `auth`) |
+| `snapshot` | Full state: `devices` (incl. remembered offline ones, `connected: false`), `streams`, `routes`, `fallback_device_id` |
+| `device_connected` / `device_disconnected` | `device` record / `device_id` |
+| `device_changed` | `device` (name, kind or default flag changed) |
+| `stream_started` / `stream_ended` | `stream` record / `stream_id` |
+| `stream_changed` | `stream` (app name, title or icon changed) |
+| `route_changed` | `stream_id`, `device_id` (or `null` while unlinked), `volume` |
+| `track_changed` | `stream_id`, `media` (title, artist, album, artwork_url, state, can_* flags) or `null` |
+| `volume_changed` | `target`, `level`, `muted` |
+| `routes_changed` | `routes`: the full saved-routes table |
+| `fallback_changed` | `device_id` or `null` |
+| `notice` | `level` (`info`/`warning`/`error`), `text`: toast, e.g. a fallback move or an offline device |
+| `pairing` | `url`, `expires_in_secs`, `qr_svg` (only to the requester) |
+| `ack` / `error` | `req_id` / `req_id`, `message` (only to the requester) |
+
+**Model notes.** A saved route is per app (`app_id → device_id`, optional volume); routing one stream moves every live stream of that app. Device ids are stable across reconnects (Linux: PipeWire `node.name`); stream ids only live as long as the stream.
+
+## Roadmap
+
+Build in five phases, easiest platform first, each closed by a demo gate. Phase 1 starts now.
+
+| Phase | Scope | Gate to move on |
+| --- | --- | --- |
+| **1 · Foundation** (MVP on Linux) | Core + axum WebSocket API, mDNS, QR pairing; Linux PipeWire backend, PWA remote, saved routes, fallback | Route two apps to two devices from the phone |
+| **2 · Windows** | WASAPI devices + sessions, per-app output via audio policy; SMTC media control; signed .msi via GitHub Actions | Same demo passes on Windows 10 and 11 |
+| **3 · Player + profiles** (v1) | Built-in player (mpv + yt-dlp); profiles, per-route volumes; first public release | v1.0 tagged, installers for Linux and Windows |
+| **4 · Mobile + network** (v2) | Native app (Expo), lock-screen controls, background discovery; phone as speaker (Opus over WebRTC); relay for remote access | Phone works as a speaker and a remote off-LAN |
+| **5 · macOS** | ScreenCaptureKit capture, replay with cpal; signed .dmg, beta label | — |
+
+Linux comes first because PipeWire makes routing nearly free, so the core, protocol and phone remote get proven before the harder OS backends.
+
+## Licensing and business model
+
+Everything open is Apache 2.0, the Vue/Node model: companies can adopt it freely, and the business lives in hardware, hosted services and pro features. (Not legal advice; get it reviewed before outside funding or a hardware launch.)
+
+- **Why Apache 2.0 over MIT:** same freedom, plus an explicit patent grant with patent retaliation (important once hardware is involved) and a clause that grants no trademark rights.
+- **Contributions:** DCO, a `Signed-off-by` line on every commit (as in Linux), enforced by a GitHub check. No CLA unless relicensing ever becomes likely.
+
+| Part | License |
+| --- | --- |
+| Core, backends, desktop app, phone app, protocol/SDK | Apache 2.0 (public repo) |
+| Relay / remote-access service | Closed, paid hosted service |
+| Pro / enterprise add-ons (multi-room, fleet management) | Closed, separate repo |
+| Hardware firmware and device-specific code | Closed, separate repo |
+
+- **Revenue paths:** an official Boom Box hardware device (the Android model: open platform, your own flagship device), hosted relay and sync subscriptions, pro add-ons, GitHub Sponsors and paid support.
+- **Protecting the brand:** `TRADEMARKS.md` says forks are welcome under a different name. "Boombox" is generic and hard to register, so a distinctive product name for the hardware is likely needed. File patents on new hardware ideas before publishing details; public disclosure can block patents in many countries, including India.
+
+## Progress tracker
+
+Tick each step once it works end to end; the stages mirror the whiteboard flowchart.
+
+### 1 · Startup
+
+- [ ] Install and launch: tray icon appears
+- [ ] Core service starts in the background (Rust)
+- [ ] Detect the OS and load its backend (Windows / Linux / macOS)
+- [ ] macOS: request screen and audio capture permission
+- [ ] Open the local DB (routes, profiles, paired phones)
+
+### 2 · Discovery
+
+- [ ] Ask the OS audio server for every output device
+- [ ] Give each device an ID, name and type (BT / wired / USB)
+- [ ] Subscribe to hotplug events
+- [ ] List active audio sessions (apps making sound)
+- [ ] Read media sessions: title, artwork, state
+- [ ] Match sessions to media info by app
+- [ ] Show device cards and stream cards in the UI
+
+### 3 · Routing a stream
+
+- [ ] Drag a stream onto a device (PC or phone)
+- [ ] UI sends `route {stream, device}` over WebSocket
+- [ ] Device offline: toast, route saved for later
+- [ ] Linux: relink the PipeWire node
+- [ ] Windows: set the app's output via audio policy
+- [ ] macOS: capture app audio and replay to the device
+- [ ] Save the route in the DB (auto-applies next time)
+- [ ] Broadcast `route_changed`; every screen updates
+
+### 4 · Built-in player
+
+- [ ] Paste a URL or pick a file, choose a device
+- [ ] yt-dlp resolves URLs (files skip this)
+- [ ] Spawn `mpv --audio-device=<id>`
+- [ ] Control mpv over its IPC socket
+- [ ] Show it as a normal stream card
+
+### 5 · Phone pairing and remote control
+
+- [ ] Core advertises itself over mDNS
+- [ ] Connect phone: QR code appears
+- [ ] QR holds PC address + one-time token
+- [ ] Phone scans the QR and opens the remote (PWA)
+- [ ] Validate the token; reject unpaired devices
+- [ ] Swap for a long-lived token stored on both sides
+- [ ] WebSocket open: phone ↔ core
+- [ ] Commands phone → core: route, volume, play, next
+- [ ] Play / pause / next via OS media session
+- [ ] Events core → phone: devices, tracks, volumes
+
+### 6 · When things change + profiles
+
+- [ ] Device disconnects: move its streams to the fallback device + toast
+- [ ] Device reconnects: re-apply saved routes, streams move back
+- [ ] Tap a profile: load saved routes + volumes
+- [ ] Apply each route; skip and flag missing devices
+
+## Open questions and risks
+
+- [x] UI framework: **React** + TypeScript + Vite + Tailwind, with Zustand; tooling runs on **Bun** (no Node). React also carries over to the v2 Expo app. (2026-11-23)
+- [x] Storage: **SQLite** via rusqlite (bundled). Routes, devices and paired clients are relational and need safe concurrent writes. (2026-11-23)
+- [ ] Where the code lives: repo name decided as **`boom-box`** under the personal account; still open: whether to secure a domain
+- [ ] Product name for the future hardware device
+- [ ] Installable PWA needs HTTPS: service workers only run in a secure context, so over `http://<lan-ip>` the phone gets a live web page but not an installable PWA. Options: self-signed cert + trust step, a local CA, or a relay-provided HTTPS URL (phase 4).
+
+**Risks**
+
+- **Windows per-app routing relies on an undocumented interface.** A Windows update could break it. Mitigation: isolate it in `backend-win`, test on each Windows release, keep player mode as a fallback.
+- **macOS has no native per-app routing.** Capture and replay adds latency and a permission prompt. Mitigation: ship macOS last and label it beta.
+- **Bluetooth instability.** Several streams on one adapter can stutter. Mitigation: recommend a second dongle or USB DAC; detect and warn.
+- **Media-session coverage varies by app and OS.** Some apps won't expose play/pause or metadata. Mitigation: routing still works; controls degrade gracefully.
+- **Code signing costs.** macOS needs an Apple developer account ($99/yr) to avoid Gatekeeper warnings; Windows shows SmartScreen warnings until signed.

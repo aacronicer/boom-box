@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "boombox-backend-linux"
+description = "Boom Box Linux backend: PipeWire routing and MPRIS media control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = ["pipewire"]
+# The PipeWire graph backend. Needs libpipewire-0.3-dev and libclang to build.
+pipewire = ["dep:pipewire"]
+
+[lib]
+# The distro rustdoc on some systems cannot run doctests; we keep examples in tests.
+doctest = false
+
+[dependencies]
+boombox-core.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+pipewire = { workspace = true, optional = true }
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

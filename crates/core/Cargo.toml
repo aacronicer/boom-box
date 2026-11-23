@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "boombox-core"
+description = "Boom Box routing engine, device/stream model, protocol types and storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+# In-memory fake backend for tests, demos and UI development without audio hardware.
+mock = []
+
+[lib]
+# The distro rustdoc on some systems cannot run doctests; we keep examples in tests.
+doctest = false
+
+[dependencies]
+async-trait.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ts-rs.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

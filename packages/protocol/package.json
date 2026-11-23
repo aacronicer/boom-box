@@ -1,0 +1,14 @@
+{
+  "name": "@boombox/protocol",
+  "version": "0.1.0",
+  "description": "Boom Box WebSocket protocol types, generated from the Rust core with ts-rs",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "generate": "cd ../.. && rm -rf packages/protocol/src/generated && cargo test -p boombox-core export_bindings && cd packages/protocol && bun run index",
+    "index": "bun scripts/gen-index.ts"
+  }
+}

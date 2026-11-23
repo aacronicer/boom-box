@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "boomboxd"
+description = "Boom Box core service: runs the routing engine, the OS backend and the API server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = ["pipewire"]
+pipewire = ["boombox-backend-linux/pipewire"]
+
+[dependencies]
+boombox-core = { workspace = true, features = ["mock"] }
+boombox-api.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+dirs.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+boombox-backend-linux.workspace = true
+
+[lints]
+workspace = true
