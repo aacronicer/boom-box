@@ -3,7 +3,10 @@
 //!
 //! It mimics PipeWire + WirePlumber closely enough for the engine: when a device
 //! disappears its streams are first unlinked, then the device goes away, then
-//! the streams are relinked to the default device.
+//! the streams are relinked to the default device. A stream routed to several
+//! devices behaves like a PipeWire combine-stream group: it loses a member that
+//! disconnects, keeps playing on the rest, and gets the member back when it
+//! reconnects.
 
 use std::sync::Mutex;
 
@@ -21,6 +24,8 @@ struct MockState {
     devices: Vec<Device>,
     streams: Vec<Stream>,
     next_stream: u32,
+    /// Streams routed to a group of 2+ devices, and that group.
+    groups: std::collections::HashMap<StreamId, Vec<DeviceId>>,
 }
 
 impl MockState {
@@ -84,7 +89,18 @@ impl MockBackend {
         let mut st = self.lock();
         st.devices.retain(|d| d.id != device.id);
         st.devices.push(device.clone());
-        self.send(BackendEvent::DeviceAdded(device));
+        self.send(BackendEvent::DeviceAdded(device.clone()));
+        // Groups that include this device pick it up again.
+        let groups = st.groups.clone();
+        for s in st.streams.iter_mut() {
+            if groups.get(&s.id).is_some_and(|g| g.contains(&device.id))
+                && !s.device_ids.contains(&device.id)
+            {
+                s.device_ids.push(device.id.clone());
+                s.device_ids.sort();
+                let _ = self.events.send(BackendEvent::StreamChanged(s.clone()));
+            }
+        }
     }
 
     /// Unlinks the device's streams, removes it, relinks them to the default.
@@ -92,8 +108,8 @@ impl MockBackend {
         let mut st = self.lock();
         let Some(pos) = st.devices.iter().position(|d| &d.id == id) else { return };
         let was_default = st.devices[pos].is_default;
-        for s in st.streams.iter_mut().filter(|s| s.device_id.as_ref() == Some(id)) {
-            s.device_id = None;
+        for s in st.streams.iter_mut().filter(|s| s.device_ids.contains(id)) {
+            s.device_ids.retain(|d| d != id);
             let _ = self.events.send(BackendEvent::StreamChanged(s.clone()));
         }
         st.devices.remove(pos);
@@ -103,8 +119,13 @@ impl MockBackend {
             let _ = self.events.send(BackendEvent::DeviceChanged(first.clone()));
         }
         let default = st.default_device();
-        for s in st.streams.iter_mut().filter(|s| s.device_id.is_none()) {
-            s.device_id = default.clone();
+        let groups = st.groups.clone();
+        for s in st.streams.iter_mut().filter(|s| s.device_ids.is_empty()) {
+            // An empty group stays on its (silent) group sink, like PipeWire.
+            if groups.contains_key(&s.id) {
+                continue;
+            }
+            s.device_ids = default.clone().into_iter().collect();
             let _ = self.events.send(BackendEvent::StreamChanged(s.clone()));
         }
     }
@@ -120,7 +141,7 @@ impl MockBackend {
             app_name: app_name.into(),
             title: None,
             icon: None,
-            device_id: st.default_device(),
+            device_ids: st.default_device().into_iter().collect(),
             volume: 100,
             muted: false,
             media,
@@ -192,20 +213,35 @@ impl AudioBackend for MockBackend {
         Ok(self.lock().streams.clone())
     }
 
-    async fn route(&self, stream: &StreamId, device: &DeviceId) -> BackendResult<()> {
-        if !self.lock().devices.iter().any(|d| &d.id == device) {
-            return Err(BackendError::UnknownDevice(device.clone()));
+    async fn route(&self, stream: &StreamId, devices: &[DeviceId]) -> BackendResult<()> {
+        {
+            let mut st = self.lock();
+            if devices.is_empty() {
+                return Err(BackendError::Other("no devices".into()));
+            }
+            if let Some(missing) = devices.iter().find(|id| !st.devices.iter().any(|d| &d.id == *id)) {
+                return Err(BackendError::UnknownDevice(missing.clone()));
+            }
+            if devices.len() > 1 {
+                st.groups.insert(stream.clone(), devices.to_vec());
+            } else {
+                st.groups.remove(stream);
+            }
         }
         self.update_stream(stream, |s| {
-            s.device_id = Some(device.clone());
+            s.device_ids = crate::model::normalize_devices(devices.to_vec());
             Ok(())
         })
     }
 
     async fn unroute(&self, stream: &StreamId) -> BackendResult<()> {
-        let default = self.lock().default_device();
+        let default = {
+            let mut st = self.lock();
+            st.groups.remove(stream);
+            st.default_device()
+        };
         self.update_stream(stream, |s| {
-            s.device_id = default;
+            s.device_ids = default.into_iter().collect();
             Ok(())
         })
     }

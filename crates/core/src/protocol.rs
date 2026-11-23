@@ -19,7 +19,7 @@ use ts_rs::TS;
 use crate::model::{AppId, Device, DeviceId, MediaAction, MediaInfo, SavedRoute, Stream, StreamId};
 
 /// Bumped on every breaking protocol change.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// A message from a client to the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -46,9 +46,9 @@ impl From<Command> for Request {
 pub enum Command {
     /// Must be the first message on a connection.
     Auth { token: String },
-    /// Send the stream's app to a device and remember it. If the device is
-    /// offline the route is saved and applied when it connects.
-    Route { stream_id: StreamId, device_id: DeviceId },
+    /// Send the stream's app to one or more devices (all at once, in sync) and
+    /// remember it. Offline devices are saved and join when they connect.
+    Route { stream_id: StreamId, device_ids: Vec<DeviceId> },
     /// Forget the app's saved route and send it back to the default device.
     Unroute { stream_id: StreamId },
     /// Forget a saved route without touching live streams.
@@ -111,8 +111,8 @@ pub enum Event {
     StreamEnded { stream_id: StreamId },
     /// A stream's app name, title or icon changed.
     StreamChanged { stream: Stream },
-    /// A stream now plays on a different device (`null` = not linked).
-    RouteChanged { stream_id: StreamId, device_id: Option<DeviceId>, volume: u8 },
+    /// A stream now plays on different devices (empty = not linked).
+    RouteChanged { stream_id: StreamId, device_ids: Vec<DeviceId>, volume: u8 },
     /// Now-playing info changed (`null` = the app has no media session).
     TrackChanged { stream_id: StreamId, media: Option<MediaInfo> },
     VolumeChanged { target: VolumeTarget, level: u8, muted: bool },
@@ -133,12 +133,12 @@ mod tests {
 
     #[test]
     fn request_wire_format() {
-        let json = r#"{"type":"route","req_id":7,"stream_id":"42","device_id":"bluez_output.x"}"#;
+        let json = r#"{"type":"route","req_id":7,"stream_id":"42","device_ids":["bluez_output.x","alsa"]}"#;
         let req: Request = serde_json::from_str(json).unwrap();
         assert_eq!(req.req_id, Some(7));
         assert_eq!(
             req.command,
-            Command::Route { stream_id: "42".into(), device_id: "bluez_output.x".into() }
+            Command::Route { stream_id: "42".into(), device_ids: vec!["bluez_output.x".into(), "alsa".into()] }
         );
 
         let json = r#"{"type":"set_volume","target":{"stream":"42"},"level":70}"#;
@@ -157,12 +157,12 @@ mod tests {
     fn event_wire_format() {
         let ev = Event::RouteChanged {
             stream_id: "42".into(),
-            device_id: Some("alsa_output.pci".into()),
+            device_ids: vec!["alsa_output.pci".into()],
             volume: 70,
         };
         assert_eq!(
             serde_json::to_string(&ev).unwrap(),
-            r#"{"type":"route_changed","stream_id":"42","device_id":"alsa_output.pci","volume":70}"#
+            r#"{"type":"route_changed","stream_id":"42","device_ids":["alsa_output.pci"],"volume":70}"#
         );
         let ev = Event::Snapshot(Snapshot {
             devices: vec![],

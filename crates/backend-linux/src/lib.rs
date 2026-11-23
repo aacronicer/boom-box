@@ -14,6 +14,8 @@ pub mod mpris;
 #[cfg(feature = "pipewire")]
 mod pipewire_backend;
 #[cfg(feature = "pipewire")]
+mod pw_module;
+#[cfg(feature = "pipewire")]
 mod pw_thread;
 
 #[cfg(feature = "pipewire")]

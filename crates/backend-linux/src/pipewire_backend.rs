@@ -18,7 +18,7 @@ use tracing::{info, warn};
 use crate::diff::Model;
 use crate::graph::{Graph, GraphStream, linear_from_level};
 use crate::mpris::{MediaEvent, MediaSessions};
-use crate::pw_thread::{self, Cmd};
+use crate::pw_thread::{self, Cmd, Target};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -166,20 +166,33 @@ impl AudioBackend for PipeWireBackend {
         Ok(self.shared().model.streams.values().cloned().collect())
     }
 
-    async fn route(&self, stream: &StreamId, device: &DeviceId) -> BackendResult<()> {
-        let (stream_node, serial) = {
+    async fn route(&self, stream: &StreamId, devices: &[DeviceId]) -> BackendResult<()> {
+        let (stream_node, target) = {
             let sh = self.shared();
             let node = sh.graph.stream_node(stream).ok_or_else(|| BackendError::UnknownStream(stream.clone()))?;
-            let sink = sh.graph.sink(device).ok_or_else(|| BackendError::UnknownDevice(device.clone()))?;
-            let serial = sink.serial().ok_or_else(|| BackendError::UnknownDevice(device.clone()))?;
-            (node.id, serial)
+            let mut members = Vec::with_capacity(devices.len());
+            let mut serial = None;
+            for device in devices {
+                let sink = sh.graph.sink(device).ok_or_else(|| BackendError::UnknownDevice(device.clone()))?;
+                serial = Some(sink.serial().ok_or_else(|| BackendError::UnknownDevice(device.clone()))?);
+                let name = sh.model.devices.get(device).map_or_else(|| device.to_string(), |d| d.name.clone());
+                members.push((device.to_string(), name));
+            }
+            members.sort();
+            members.dedup_by(|a, b| a.0 == b.0);
+            let target = match (members.len(), serial) {
+                (0, _) => return Err(BackendError::Other("no devices to play on".into())),
+                (1, Some(serial)) => Target::Sink { serial },
+                _ => Target::Group { members },
+            };
+            (node.id, target)
         };
-        self.send(Cmd::SetTarget { stream_node, target_serial: Some(serial) })
+        self.send(Cmd::SetTarget { stream_node, target })
     }
 
     async fn unroute(&self, stream: &StreamId) -> BackendResult<()> {
         let (stream_node, _) = self.stream_node(stream)?;
-        self.send(Cmd::SetTarget { stream_node, target_serial: None })
+        self.send(Cmd::SetTarget { stream_node, target: Target::Clear })
     }
 
     async fn set_stream_volume(&self, stream: &StreamId, level: u8) -> BackendResult<()> {

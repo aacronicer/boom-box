@@ -3,9 +3,14 @@ import type { AppId } from "./AppId";
 import type { DeviceId } from "./DeviceId";
 
 /**
- * A saved per-app route: "when `app_id` plays, send it to `device_id`".
+ * A saved per-app route: "when `app_id` plays, send it to `device_ids`"
+ * (all of them at once, kept in sync, when there are several).
  */
-export type SavedRoute = { app_id: AppId, app_name: string, device_id: DeviceId, 
+export type SavedRoute = { app_id: AppId, app_name: string, 
+/**
+ * One or more devices, sorted.
+ */
+device_ids: Array<DeviceId>, 
 /**
  * Volume 0–100 to apply with the route; `None` keeps the stream's own volume.
  */

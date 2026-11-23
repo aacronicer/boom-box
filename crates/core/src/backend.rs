@@ -59,9 +59,11 @@ pub trait AudioBackend: Send + Sync + 'static {
     /// Every live playback stream, with media info merged in where known.
     async fn streams(&self) -> BackendResult<Vec<Stream>>;
 
-    /// Move one stream to a device. Returns once the request is accepted;
-    /// the move itself is reported through a `StreamChanged` event.
-    async fn route(&self, stream: &StreamId, device: &DeviceId) -> BackendResult<()>;
+    /// Play one stream on a set of devices (non-empty, sorted). With several
+    /// devices the stream plays on all of them at once, kept in sync. Returns
+    /// once the request is accepted; the move itself is reported through a
+    /// `StreamChanged` event.
+    async fn route(&self, stream: &StreamId, devices: &[DeviceId]) -> BackendResult<()>;
 
     /// Let the OS decide where the stream goes (the default device).
     async fn unroute(&self, stream: &StreamId) -> BackendResult<()>;

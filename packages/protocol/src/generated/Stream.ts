@@ -21,9 +21,10 @@ title: string | null,
  */
 icon: string | null, 
 /**
- * The device the stream is playing on right now; `None` while unlinked.
+ * The devices the stream is playing on right now, sorted. Several when it
+ * plays on a group; empty while unlinked.
  */
-device_id: DeviceId | null, 
+device_ids: Array<DeviceId>, 
 /**
  * Volume 0–100.
  */

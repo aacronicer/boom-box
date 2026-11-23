@@ -41,6 +41,7 @@ The MVP is per-app routing plus a phone remote; everything else builds on that c
 | Device discovery | Lists every output (Bluetooth, wired, USB) with live hotplug | MVP |
 | Stream discovery | Shows which apps are playing, with title, artwork and play state from OS media sessions | MVP |
 | Per-app routing | Drag a stream onto a device; independent volume per route | MVP |
+| Multi-device playback | Play one app on several devices at once, kept in sync (Linux: PipeWire combine-stream with latency compensation). Losing one device keeps the others playing | MVP |
 | Saved routes | A route auto-applies next time the app plays and the device is connected | MVP |
 | Phone remote (PWA) | Same cards on the phone, paired by QR code, live over WebSocket | MVP |
 | Media control | Play, pause, next on any app through OS media sessions | MVP |
@@ -165,7 +166,7 @@ The core watches devices and apps, keeps a routing table and enforces it through
 
 ## Protocol
 
-All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **1**.
+All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **2** (v2: routes target a set of devices).
 
 **Discovery.** The core advertises an mDNS service (`_boombox._tcp`) with the machine name and API port, TXT records `version` (app version) and `proto` (protocol version). Not advertised when bound to loopback.
 
@@ -196,7 +197,7 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | Message | Payload |
 | --- | --- |
 | `auth` | `token` (must be the first message) |
-| `route` | `stream_id`, `device_id`. Routes the stream's whole app and saves it; offline device = saved for later |
+| `route` | `stream_id`, `device_ids` (one or more). Routes the stream's whole app to all of them at once and saves the set; offline devices join when they connect |
 | `unroute` | `stream_id` (forget the app's route, back to default device) |
 | `forget_route` | `app_id` (delete a saved route only) |
 | `set_volume` | `target`: `{"stream": id}` or `{"device": id}`, `level` 0–100 |
@@ -216,7 +217,7 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `device_changed` | `device` (name, kind or default flag changed) |
 | `stream_started` / `stream_ended` | `stream` record / `stream_id` |
 | `stream_changed` | `stream` (app name, title or icon changed) |
-| `route_changed` | `stream_id`, `device_id` (or `null` while unlinked), `volume` |
+| `route_changed` | `stream_id`, `device_ids` (sorted; several on a group, empty while unlinked), `volume` |
 | `track_changed` | `stream_id`, `media` (title, artist, album, artwork_url, state, can_* flags) or `null` |
 | `volume_changed` | `target`, `level`, `muted` |
 | `routes_changed` | `routes`: the full saved-routes table |
@@ -225,7 +226,7 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `pairing` | `url`, `expires_in_secs`, `qr_svg` (only to the requester) |
 | `ack` / `error` | `req_id` / `req_id`, `message` (only to the requester) |
 
-**Model notes.** A saved route is per app (`app_id → device_id`, optional volume); routing one stream moves every live stream of that app. Device ids are stable across reconnects (Linux: PipeWire `node.name`); stream ids only live as long as the stream.
+**Model notes.** A saved route is per app (`app_id → device_ids`, optional volume); routing one stream moves every live stream of that app. With several devices the app plays on all of them in sync; if one disconnects it keeps playing on the rest, if all do it goes to the fallback, and members rejoin when they reconnect. Device ids are stable across reconnects (Linux: PipeWire `node.name`); stream ids only live as long as the stream.
 
 ## Roadmap
 
@@ -262,7 +263,7 @@ Everything open is Apache 2.0, the Vue/Node model: companies can adopt it freely
 
 Tick each step once it works end to end; the stages mirror the whiteboard flowchart.
 
-Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are built. Verified live on the dev machine over the WebSocket: devices and streams listed, Firefox routed to the built-in speakers and back, volume, MPRIS now-playing. Engine logic for offline routes, fallback and restore is covered by mock-backend tests but still needs a live Bluetooth unplug test. The web UI has not yet been driven in a browser or on a phone. Linux routing sets the stream's `target.object` metadata (like `pactl move-sink-input`) instead of hand-made links, so WirePlumber does not undo it.
+Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are built. Verified live on the dev machine over the WebSocket: devices and streams listed, Firefox routed to the built-in speakers and back, volume, MPRIS now-playing. Engine logic for offline routes, fallback and restore is covered by mock-backend tests but still needs a live Bluetooth unplug test. The web UI has not yet been driven in a browser or on a phone. Linux routing sets the stream's `target.object` metadata (like `pactl move-sink-input`) instead of hand-made links, so WirePlumber does not undo it. Several devices: the core loads `libpipewire-module-combine-stream` into its own process as a group sink (`boombox.group.<hash>`, `combine.latency-compensate = true`) and targets the stream at it by name; groups are unloaded when unused and vanish when Boom Box exits. Verified live 2026-11-24 on built-in speakers + Bluetooth headset.
 
 ### 1 · Startup
 
@@ -291,6 +292,7 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 - [ ] Windows: set the app's output via audio policy
 - [ ] macOS: capture app audio and replay to the device
 - [x] Save the route in the DB (auto-applies next time)
+- [x] Play one app on several devices at once, in sync (Linux: combine-stream group sink)
 - [x] Broadcast `route_changed`; every screen updates
 
 ### 4 · Built-in player

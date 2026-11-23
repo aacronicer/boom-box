@@ -8,4 +8,4 @@ import type { VolumeTarget } from "./VolumeTarget";
 /**
  * Commands (client → core).
  */
-export type Command = { "type": "auth", token: string, } | { "type": "route", stream_id: StreamId, device_id: DeviceId, } | { "type": "unroute", stream_id: StreamId, } | { "type": "forget_route", app_id: AppId, } | { "type": "set_volume", target: VolumeTarget, level: number, } | { "type": "media", stream_id: StreamId, action: MediaAction, } | { "type": "set_fallback", device_id: DeviceId | null, } | { "type": "create_pairing", };
+export type Command = { "type": "auth", token: string, } | { "type": "route", stream_id: StreamId, device_ids: Array<DeviceId>, } | { "type": "unroute", stream_id: StreamId, } | { "type": "forget_route", app_id: AppId, } | { "type": "set_volume", target: VolumeTarget, level: number, } | { "type": "media", stream_id: StreamId, action: MediaAction, } | { "type": "set_fallback", device_id: DeviceId | null, } | { "type": "create_pairing", };

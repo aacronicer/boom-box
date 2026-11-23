@@ -7,9 +7,16 @@
 //! Routing never creates links by hand: it sets the stream's `target.object`
 //! in the `default` metadata (what `pactl move-sink-input` does), so WirePlumber
 //! relinks the stream and its policy does not fight us.
+//!
+//! To play a stream on several devices at once, the thread loads a
+//! combine-stream module into this process: a "group" sink that feeds every
+//! member sink, with latency compensation so they stay in sync. The stream is
+//! then targeted at the group. A member that disappears is dropped by
+//! combine-stream and re-added when it returns. Groups are unloaded when no
+//! stream uses them, and vanish with the process.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::rc::Rc;
 
@@ -27,13 +34,28 @@ use pw::types::ObjectType;
 use tokio::sync::{oneshot, watch};
 use tracing::{debug, info, warn};
 
-use crate::graph::{Graph, LinkEntry, MEDIA_CLASS_PLAYBACK, MEDIA_CLASS_SINK, NodeEntry, Props};
+use crate::graph::{
+    Graph, INTERNAL_PROP, LinkEntry, MEDIA_CLASS_PLAYBACK, MEDIA_CLASS_SINK, NodeEntry, Props,
+    group_name,
+};
+use crate::pw_module::Module;
+use boombox_core::model::DeviceId;
+
+/// Where a stream should play.
+#[derive(Debug)]
+pub enum Target {
+    /// One device, by its sink's `object.serial`.
+    Sink { serial: u64 },
+    /// Several devices at once: member sinks as (`node.name`, description).
+    Group { members: Vec<(String, String)> },
+    /// Let the session manager decide (default device).
+    Clear,
+}
 
 /// Requests from the async side, executed on the PipeWire thread.
 #[derive(Debug)]
 pub enum Cmd {
-    /// Point a stream at a sink (by serial), or clear the target (`None`).
-    SetTarget { stream_node: u32, target_serial: Option<u64> },
+    SetTarget { stream_node: u32, target: Target },
     /// Set every channel of a node to the same linear volume.
     SetVolume { node: u32, channels: usize, linear: f32 },
     Quit,
@@ -63,6 +85,12 @@ pub fn spawn(
     Ok(PwThread { cmd })
 }
 
+/// A loaded group sink and the stream nodes targeting it.
+struct Group {
+    _module: Module,
+    streams: HashSet<u32>,
+}
+
 /// Proxies must stay alive to keep receiving their events.
 #[derive(Default)]
 struct State {
@@ -70,6 +98,7 @@ struct State {
     nodes: HashMap<u32, (Node, NodeListener)>,
     devices: HashMap<u32, (PwDevice, DeviceListener)>,
     metadata: Option<(u32, Metadata, MetadataListener)>,
+    groups: HashMap<String, Group>,
     /// Set once the initial sync completed; before that we don't publish.
     initialized: bool,
 }
@@ -126,6 +155,62 @@ fn volume_pod(channels: usize, linear: f32) -> Option<Vec<u8>> {
     PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(obj))
         .ok()
         .map(|(cursor, _)| cursor.into_inner())
+}
+
+/// A quoted SPA-JSON string.
+fn spa_str(s: &str) -> String {
+    let escaped: String = s
+        .chars()
+        .filter(|c| !c.is_control())
+        .flat_map(|c| match c {
+            '"' | '\\' => vec!['\\', c],
+            c => vec![c],
+        })
+        .collect();
+    format!("\"{escaped}\"")
+}
+
+/// combine-stream arguments for a group sink over `members`.
+fn group_args(name: &str, members: &[(String, String)]) -> String {
+    let description = format!(
+        "Boom Box: {}",
+        members.iter().map(|(_, d)| d.as_str()).collect::<Vec<_>>().join(" + ")
+    );
+    let matches: String =
+        members.iter().map(|(n, _)| format!("{{ node.name = {} }} ", spa_str(n))).collect();
+    format!(
+        "{{ node.name = {name} node.description = {desc} combine.mode = sink \
+         combine.latency-compensate = true \
+         combine.props = {{ audio.position = [ FL FR ] }} \
+         stream.props = {{ {INTERNAL_PROP} = true }} \
+         stream.rules = [ {{ matches = [ {matches}] actions = {{ create-stream = {{ }} }} }} ] }}",
+        name = spa_str(name),
+        desc = spa_str(&description),
+    )
+}
+
+/// Drops `stream_node` from every group except `keep`; returns the groups that
+/// are now unused (to be dropped by the caller, outside any borrow).
+fn release_stream(state: &mut State, stream_node: u32, keep: Option<&str>) -> Vec<Group> {
+    for (name, g) in state.groups.iter_mut() {
+        if Some(name.as_str()) != keep {
+            g.streams.remove(&stream_node);
+        }
+    }
+    let unused: Vec<String> = state
+        .groups
+        .iter()
+        .filter(|(name, g)| g.streams.is_empty() && Some(name.as_str()) != keep)
+        .map(|(name, _)| name.clone())
+        .collect();
+    unused
+        .into_iter()
+        .filter_map(|name| {
+            state.graph.groups.remove(&name);
+            debug!(group = %name, "unloading unused group");
+            state.groups.remove(&name)
+        })
+        .collect()
 }
 
 /// `{"name":"bluez_output.X"}` from the `default.audio.sink` metadata value.
@@ -276,9 +361,10 @@ fn run(
             let st = state.clone();
             let tx = graph_tx.clone();
             move |id| {
-                {
+                let unused = {
                     let mut s = st.borrow_mut();
                     let s = &mut *s;
+                    let unused = if s.nodes.contains_key(&id) { release_stream(s, id, None) } else { Vec::new() };
                     s.graph.nodes.remove(&id);
                     s.nodes.remove(&id);
                     s.graph.devices.remove(&id);
@@ -288,7 +374,9 @@ fn run(
                         s.metadata = None;
                         s.graph.default_sink = None;
                     }
-                }
+                    unused
+                };
+                drop(unused);
                 publish(&st, &tx);
             }
         })
@@ -329,23 +417,64 @@ fn run(
     // ---- commands from the async side ----
     let main_loop_weak = main_loop.downgrade();
     let st = state.clone();
+    let tx = graph_tx.clone();
+    let ctx = context.clone();
     let _cmd_receiver = cmd_rx.attach(main_loop.loop_(), move |cmd| {
         debug!(?cmd, "PipeWire command");
         match cmd {
-            Cmd::SetTarget { stream_node, target_serial } => {
-                let s = st.borrow();
-                let Some((_, md, _)) = &s.metadata else {
-                    return warn!("no default metadata; is WirePlumber running?");
-                };
-                match target_serial {
-                    Some(serial) => {
-                        let value = serial.to_string();
-                        md.set_property(stream_node, "target.object", Some("Spa:Id"), Some(&value));
+            Cmd::SetTarget { stream_node, target } => {
+                let group = match &target {
+                    Target::Group { members } => {
+                        let ids: Vec<DeviceId> = members.iter().map(|(n, _)| DeviceId::new(n.as_str())).collect();
+                        Some(group_name(&ids))
                     }
-                    None => md.set_property(stream_node, "target.object", None, None),
+                    _ => None,
+                };
+                // Load the group sink first so it exists before the stream is
+                // pointed at it (both go to the server in order).
+                if let (Some(name), Target::Group { members }) = (&group, &target) {
+                    let loaded = st.borrow().groups.contains_key(name);
+                    if !loaded {
+                        let args = group_args(name, members);
+                        match Module::load(&ctx, "libpipewire-module-combine-stream", &args) {
+                            Some(module) => {
+                                info!(group = %name, members = members.len(), "group sink created");
+                                let mut s = st.borrow_mut();
+                                s.graph.groups.insert(name.clone(), members.iter().map(|(n, _)| n.clone()).collect());
+                                s.groups.insert(name.clone(), Group { _module: module, streams: HashSet::new() });
+                            }
+                            None => return warn!(group = %name, "could not load combine-stream; is PipeWire >= 0.3.60?"),
+                        }
+                    }
+                    if let Some(g) = st.borrow_mut().groups.get_mut(name) {
+                        g.streams.insert(stream_node);
+                    }
                 }
-                // Legacy key some older session managers still read.
-                md.set_property(stream_node, "target.node", None, None);
+                {
+                    let s = st.borrow();
+                    let Some((_, md, _)) = &s.metadata else {
+                        return warn!("no default metadata; is WirePlumber running?");
+                    };
+                    match (&target, &group) {
+                        (Target::Sink { serial }, _) => {
+                            let value = serial.to_string();
+                            md.set_property(stream_node, "target.object", Some("Spa:Id"), Some(&value));
+                        }
+                        // Our group nodes are looked up by name.
+                        (Target::Group { .. }, Some(name)) => {
+                            md.set_property(stream_node, "target.object", None, Some(name));
+                        }
+                        _ => md.set_property(stream_node, "target.object", None, None),
+                    }
+                    // Legacy key some older session managers still read.
+                    md.set_property(stream_node, "target.node", None, None);
+                }
+                let unused = release_stream(&mut st.borrow_mut(), stream_node, group.as_deref());
+                let changed = !unused.is_empty() || group.is_some();
+                drop(unused);
+                if changed {
+                    publish(&st, &tx);
+                }
             }
             Cmd::SetVolume { node, channels, linear } => {
                 let s = st.borrow();
@@ -370,4 +499,33 @@ fn run(
 
     main_loop.run();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spa_strings_are_quoted_and_escaped() {
+        assert_eq!(spa_str("bluez_output.8E_5A.1"), "\"bluez_output.8E_5A.1\"");
+        assert_eq!(spa_str("a\"b\\c"), "\"a\\\"b\\\\c\"");
+        assert_eq!(spa_str("line\nbreak"), "\"linebreak\"", "control characters are dropped");
+    }
+
+    #[test]
+    fn group_args_name_every_member() {
+        let args = group_args(
+            "boombox.group.abc",
+            &[
+                ("alsa_output.pci".into(), "Speakers".into()),
+                ("bluez_output.X".into(), "JBL \"Flip\"".into()),
+            ],
+        );
+        assert!(args.contains("node.name = \"boombox.group.abc\""), "{args}");
+        assert!(args.contains("node.description = \"Boom Box: Speakers + JBL \\\"Flip\\\"\""), "{args}");
+        assert!(args.contains("{ node.name = \"alsa_output.pci\" } { node.name = \"bluez_output.X\" }"), "{args}");
+        assert!(args.contains("combine.latency-compensate = true"), "{args}");
+        assert!(args.contains("boombox.internal = true"), "{args}");
+        assert_eq!(args.matches('{').count(), args.matches('}').count(), "balanced: {args}");
+    }
 }

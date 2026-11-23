@@ -12,7 +12,7 @@ use serde_json::json;
 async fn first_message_must_be_auth() {
     let h = start().await;
     let mut ws = connect(h.addr).await;
-    send_json(&mut ws, json!({"type": "route", "req_id": 3, "stream_id": "x", "device_id": "y"}))
+    send_json(&mut ws, json!({"type": "route", "req_id": 3, "stream_id": "x", "device_ids": ["y"]}))
         .await;
     match recv_event(&mut ws).await {
         Some(Event::Error { req_id: Some(3), .. }) => {}
@@ -86,14 +86,14 @@ async fn route_acks_and_broadcasts() {
 
     send_json(
         &mut a,
-        json!({"type": "route", "req_id": 7, "stream_id": stream_id, "device_id": JBL}),
+        json!({"type": "route", "req_id": 7, "stream_id": stream_id, "device_ids": [JBL]}),
     )
     .await;
     recv_until(&mut a, |e| matches!(e, Event::Ack { req_id: 7 })).await;
 
     let is_route = |e: &Event| {
-        matches!(e, Event::RouteChanged { stream_id: s, device_id: Some(d), .. }
-            if *s == stream_id && d.as_str() == JBL)
+        matches!(e, Event::RouteChanged { stream_id: s, device_ids, .. }
+            if *s == stream_id && device_ids.len() == 1 && device_ids[0].as_str() == JBL)
     };
     // The saved-routes table changes first, then the stream actually moves.
     recv_until(&mut b, |e| matches!(e, Event::RoutesChanged { routes } if routes.len() == 1)).await;
@@ -117,7 +117,7 @@ async fn bad_commands_return_errors() {
 
     send_json(
         &mut ws,
-        json!({"type": "route", "req_id": 9, "stream_id": "nope", "device_id": JBL}),
+        json!({"type": "route", "req_id": 9, "stream_id": "nope", "device_ids": [JBL]}),
     )
     .await;
     match recv_event(&mut ws).await {

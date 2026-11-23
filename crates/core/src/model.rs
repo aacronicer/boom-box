@@ -127,21 +127,24 @@ pub struct Stream {
     pub title: Option<String>,
     /// freedesktop icon name, if known.
     pub icon: Option<String>,
-    /// The device the stream is playing on right now; `None` while unlinked.
-    pub device_id: Option<DeviceId>,
+    /// The devices the stream is playing on right now, sorted. Several when it
+    /// plays on a group; empty while unlinked.
+    pub device_ids: Vec<DeviceId>,
     /// Volume 0–100.
     pub volume: u8,
     pub muted: bool,
     pub media: Option<MediaInfo>,
 }
 
-/// A saved per-app route: "when `app_id` plays, send it to `device_id`".
+/// A saved per-app route: "when `app_id` plays, send it to `device_ids`"
+/// (all of them at once, kept in sync, when there are several).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SavedRoute {
     pub app_id: AppId,
     pub app_name: String,
-    pub device_id: DeviceId,
+    /// One or more devices, sorted.
+    pub device_ids: Vec<DeviceId>,
     /// Volume 0–100 to apply with the route; `None` keeps the stream's own volume.
     pub volume: Option<u8>,
 }
@@ -155,6 +158,13 @@ pub enum MediaAction {
     PlayPause,
     Next,
     Previous,
+}
+
+/// Sorted, without duplicates: the canonical form of a device set.
+pub fn normalize_devices(mut ids: Vec<DeviceId>) -> Vec<DeviceId> {
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 /// Clamps a volume level to 0–100.

@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::model::{AppId, DeviceId, DeviceKind, SavedRoute};
+use crate::model::{AppId, DeviceId, DeviceKind, SavedRoute, normalize_devices};
 
 pub type StoreResult<T> = Result<T, rusqlite::Error>;
 
@@ -61,6 +61,10 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL,
         last_seen  INTEGER NOT NULL
     );",
+    // v2: a route can target several devices. `device_ids` is a JSON array;
+    // `device_id` keeps the first one for older readers.
+    "ALTER TABLE routes ADD COLUMN device_ids TEXT;
+     UPDATE routes SET device_ids = json_array(device_id);",
 ];
 
 fn now() -> i64 {
@@ -123,26 +127,38 @@ impl Store {
     pub fn routes(&self) -> StoreResult<Vec<SavedRoute>> {
         let conn = self.conn();
         let mut stmt =
-            conn.prepare("SELECT app_id, app_name, device_id, volume FROM routes ORDER BY app_id")?;
+            conn.prepare("SELECT app_id, app_name, device_id, device_ids, volume FROM routes ORDER BY app_id")?;
         let rows = stmt.query_map([], |r| {
+            let first = DeviceId(r.get(2)?);
+            let device_ids = r
+                .get::<_, Option<String>>(3)?
+                .and_then(|json| serde_json::from_str::<Vec<DeviceId>>(&json).ok())
+                .map(normalize_devices)
+                .filter(|ids| !ids.is_empty())
+                .unwrap_or_else(|| vec![first]);
             Ok(SavedRoute {
                 app_id: AppId(r.get(0)?),
                 app_name: r.get(1)?,
-                device_id: DeviceId(r.get(2)?),
-                volume: r.get::<_, Option<u8>>(3)?,
+                device_ids,
+                volume: r.get::<_, Option<u8>>(4)?,
             })
         })?;
         rows.collect()
     }
 
+    /// Saves a route. `device_ids` must not be empty.
     pub fn save_route(&self, route: &SavedRoute) -> StoreResult<()> {
+        let ids = normalize_devices(route.device_ids.clone());
+        let first = ids.first().map(|d| d.0.clone()).unwrap_or_default();
+        let json = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into());
         self.conn().execute(
-            "INSERT INTO routes (app_id, app_name, device_id, volume, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO routes (app_id, app_name, device_id, device_ids, volume, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(app_id) DO UPDATE SET
                app_name = excluded.app_name, device_id = excluded.device_id,
+               device_ids = excluded.device_ids,
                volume = excluded.volume, updated_at = excluded.updated_at",
-            params![route.app_id.0, route.app_name, route.device_id.0, route.volume, now()],
+            params![route.app_id.0, route.app_name, first, json, route.volume, now()],
         )?;
         Ok(())
     }
@@ -273,14 +289,20 @@ mod tests {
         let r = SavedRoute {
             app_id: "spotify".into(),
             app_name: "Spotify".into(),
-            device_id: "bluez_output.jbl".into(),
+            device_ids: vec!["bluez_output.jbl".into()],
             volume: Some(70),
         };
         s.save_route(&r).unwrap();
         assert_eq!(s.routes().unwrap(), vec![r.clone()]);
-        let r2 = SavedRoute { device_id: "alsa_output.pci".into(), volume: None, ..r };
+        let r2 = SavedRoute {
+            device_ids: vec!["bluez_output.jbl".into(), "alsa_output.pci".into()],
+            volume: None,
+            ..r
+        };
         s.save_route(&r2).unwrap();
-        assert_eq!(s.routes().unwrap(), vec![r2]);
+        let mut want = r2.clone();
+        want.device_ids = normalize_devices(want.device_ids);
+        assert_eq!(s.routes().unwrap(), vec![want]);
         assert!(s.delete_route(&"spotify".into()).unwrap());
         assert!(s.routes().unwrap().is_empty());
     }
@@ -299,6 +321,23 @@ mod tests {
         assert!(s.client_by_token_hash("nope").unwrap().is_none());
         assert!(s.remove_client(id).unwrap());
         assert!(s.clients().unwrap().is_empty());
+    }
+
+    #[test]
+    fn v1_routes_migrate_to_device_sets() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute(
+            "INSERT INTO routes (app_id, app_name, device_id, volume, updated_at)
+             VALUES ('spotify', 'Spotify', 'bluez_output.jbl', 60, 0)",
+            [],
+        )
+        .unwrap();
+        let s = Store::init(conn).unwrap();
+        let routes = s.routes().unwrap();
+        assert_eq!(routes[0].device_ids, vec![DeviceId::from("bluez_output.jbl")]);
+        assert_eq!(routes[0].volume, Some(60));
     }
 
     #[test]

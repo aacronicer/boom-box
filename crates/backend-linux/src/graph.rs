@@ -12,6 +12,10 @@ use boombox_core::model::{AppId, Device, DeviceId, DeviceKind, Stream, StreamId}
 
 pub const MEDIA_CLASS_SINK: &str = "Audio/Sink";
 pub const MEDIA_CLASS_PLAYBACK: &str = "Stream/Output/Audio";
+/// `node.name` prefix of Boom Box's own group sinks (combine-stream).
+pub const GROUP_PREFIX: &str = "boombox.group.";
+/// Property Boom Box puts on the internal streams of its group sinks.
+pub const INTERNAL_PROP: &str = "boombox.internal";
 
 pub type Props = BTreeMap<String, String>;
 
@@ -40,12 +44,30 @@ impl NodeEntry {
         self.prop("object.serial")?.parse().ok()
     }
 
-    pub fn is_sink(&self) -> bool {
+    /// Any sink, including Boom Box's own group sinks.
+    fn is_any_sink(&self) -> bool {
         self.media_class() == Some(MEDIA_CLASS_SINK)
     }
 
+    /// One of Boom Box's group sinks.
+    pub fn is_group_sink(&self) -> bool {
+        self.is_any_sink() && self.prop("node.name").is_some_and(|n| n.starts_with(GROUP_PREFIX))
+    }
+
+    /// A real output device.
+    pub fn is_sink(&self) -> bool {
+        self.is_any_sink() && !self.is_group_sink()
+    }
+
+    /// The streams a group sink uses to feed its members: plumbing, not apps.
+    fn is_internal(&self) -> bool {
+        self.prop(INTERNAL_PROP).is_some_and(|v| v == "true" || v == "1")
+            || self.prop("node.name").is_some_and(|n| n.starts_with(&format!("output.{GROUP_PREFIX}")))
+    }
+
+    /// An app's playback stream.
     pub fn is_playback(&self) -> bool {
-        self.media_class() == Some(MEDIA_CLASS_PLAYBACK)
+        self.media_class() == Some(MEDIA_CLASS_PLAYBACK) && !self.is_internal()
     }
 
     pub fn channels(&self) -> usize {
@@ -68,6 +90,8 @@ pub struct Graph {
     pub links: BTreeMap<u32, LinkEntry>,
     /// `node.name` of the default sink, from the `default` metadata.
     pub default_sink: Option<String>,
+    /// Boom Box's group sinks: group `node.name` -> member sink `node.name`s.
+    pub groups: BTreeMap<String, Vec<String>>,
 }
 
 /// A playback stream plus what is needed to match it to a media session.
@@ -81,8 +105,25 @@ pub struct GraphStream {
 }
 
 impl Graph {
-    fn sink_by_node_id(&self, id: u32) -> Option<&NodeEntry> {
-        self.nodes.get(&id).filter(|n| n.is_sink())
+    /// The devices a stream linked to node `id` plays on: the sink itself, or
+    /// the connected members of a group sink.
+    fn devices_behind(&self, id: u32) -> Vec<DeviceId> {
+        let Some(node) = self.nodes.get(&id) else { return vec![] };
+        let Some(name) = node.prop("node.name") else { return vec![] };
+        if node.is_sink() {
+            return vec![DeviceId::new(name)];
+        }
+        if node.is_group_sink() {
+            return self
+                .groups
+                .get(name)
+                .into_iter()
+                .flatten()
+                .filter(|m| self.sink(&DeviceId::new(m.as_str())).is_some())
+                .map(|m| DeviceId::new(m.as_str()))
+                .collect();
+        }
+        vec![]
     }
 
     /// The sink node for a device id (`node.name`).
@@ -123,13 +164,14 @@ impl Graph {
             .filter(|n| n.is_playback())
             .filter_map(|n| {
                 let serial = n.serial()?;
-                let device_id = self
+                let mut device_ids: Vec<DeviceId> = self
                     .links
                     .values()
                     .filter(|l| l.output_node == n.id)
-                    .find_map(|l| self.sink_by_node_id(l.input_node))
-                    .and_then(|sink| sink.prop("node.name"))
-                    .map(DeviceId::new);
+                    .flat_map(|l| self.devices_behind(l.input_node))
+                    .collect();
+                device_ids.sort();
+                device_ids.dedup();
                 let app_id = app_id(&n.props);
                 let app_name = app_name(&n.props);
                 let mut hints = vec![app_id.0.clone(), app_name.clone()];
@@ -152,7 +194,7 @@ impl Graph {
                         app_name,
                         title,
                         icon: n.prop("application.icon-name").map(str::to_owned),
-                        device_id,
+                        device_ids,
                         volume: level_from_linear(&n.volumes),
                         muted: n.mute,
                         media: None,
@@ -164,6 +206,20 @@ impl Graph {
             })
             .collect()
     }
+}
+
+/// Stable `node.name` for the group sink that plays on exactly `members`.
+pub fn group_name(members: &[DeviceId]) -> String {
+    let mut sorted: Vec<&str> = members.iter().map(DeviceId::as_str).collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    // FNV-1a: tiny, stable across runs and platforms.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in sorted.join("\n").bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{GROUP_PREFIX}{hash:016x}")
 }
 
 /// UI level 0–100 from PipeWire's linear channel volumes, using the same cubic
@@ -342,12 +398,12 @@ mod tests {
         assert_eq!(a.stream.app_id.as_str(), "firefox");
         assert_eq!(a.stream.app_name, "Firefox");
         assert_eq!(a.stream.title.as_deref(), Some("Video A - YouTube"));
-        assert_eq!(a.stream.device_id.as_ref().unwrap().as_str(), "bluez_output.8E_5A_19_1F_A5_4B.1");
+        assert_eq!(a.stream.device_ids, vec![DeviceId::from("bluez_output.8E_5A_19_1F_A5_4B.1")]);
         assert_eq!(a.stream.volume, 100, "boosted volume is capped at 100");
         assert_eq!(a.pid, Some(13019));
         assert!(a.hints.contains(&"firefox-bin".to_string()));
         // Second tab has no link yet.
-        assert_eq!(streams[1].stream.device_id, None);
+        assert!(streams[1].stream.device_ids.is_empty());
     }
 
     #[test]
@@ -392,6 +448,63 @@ mod tests {
         assert_eq!(k(&[("node.name", "alsa_output.pci-0000_01_00.1.hdmi-stereo"), ("device.api", "alsa"), ("device.id", "1")], None), DeviceKind::Hdmi);
         assert_eq!(k(&[("node.name", "alsa_output.pci-0000_00_1f.3.analog-stereo"), ("device.api", "alsa"), ("device.id", "1")], Some(&[("device.bus", "pci")])), DeviceKind::Wired);
         assert_eq!(k(&[("node.name", "effect_output.eq")], None), DeviceKind::Virtual);
+    }
+
+    /// A Boom Box group over both sinks, as created by combine-stream.
+    fn with_group(mut g: Graph) -> Graph {
+        let members = vec![
+            "alsa_output.pci-0000_00_1f.3.analog-stereo".to_string(),
+            "bluez_output.8E_5A_19_1F_A5_4B.1".to_string(),
+        ];
+        let ids: Vec<DeviceId> = members.iter().map(|m| DeviceId::from(m.as_str())).collect();
+        let name = group_name(&ids);
+        g.groups.insert(name.clone(), members.clone());
+        g.nodes.insert(159, node(159, &[("node.name", &name), ("object.serial", "900"), ("media.class", "Audio/Sink")], vec![1.0, 1.0]));
+        for (id, m) in [(157u32, &members[0]), (158, &members[1])] {
+            let internal = format!("output.{name}_{m}");
+            g.nodes.insert(id, node(id, &[
+                ("node.name", &internal), ("object.serial", &format!("9{id}")),
+                ("media.class", "Stream/Output/Audio"), ("boombox.internal", "true"),
+            ], vec![1.0, 1.0]));
+        }
+        g.links.insert(300, LinkEntry { output_node: 157, input_node: 45 });
+        g.links.insert(301, LinkEntry { output_node: 158, input_node: 82 });
+        // The second Firefox tab plays on the group.
+        g.links.insert(302, LinkEntry { output_node: 71, input_node: 159 });
+        g
+    }
+
+    #[test]
+    fn groups_are_hidden_and_resolve_to_their_members() {
+        let g = with_group(sample());
+        assert_eq!(g.devices().len(), 2, "the group sink is not a device");
+        let streams = g.streams();
+        assert_eq!(streams.len(), 2, "internal group streams are not apps");
+        let tab = streams.iter().find(|s| s.stream.id.as_str() == "435").unwrap();
+        assert_eq!(
+            tab.stream.device_ids,
+            vec![
+                DeviceId::from("alsa_output.pci-0000_00_1f.3.analog-stereo"),
+                DeviceId::from("bluez_output.8E_5A_19_1F_A5_4B.1"),
+            ]
+        );
+        assert!(g.sink(&DeviceId::from(group_name(&tab.stream.device_ids).as_str())).is_none());
+    }
+
+    #[test]
+    fn a_group_with_a_missing_member_reports_the_rest() {
+        let mut g = with_group(sample());
+        g.nodes.remove(&82);
+        let tab = g.streams().into_iter().find(|s| s.stream.id.as_str() == "435").unwrap();
+        assert_eq!(tab.stream.device_ids, vec![DeviceId::from("alsa_output.pci-0000_00_1f.3.analog-stereo")]);
+    }
+
+    #[test]
+    fn group_names_are_stable_and_order_independent() {
+        let a = group_name(&["x".into(), "y".into()]);
+        assert_eq!(a, group_name(&["y".into(), "x".into(), "x".into()]));
+        assert_ne!(a, group_name(&["x".into(), "z".into()]));
+        assert!(a.starts_with(GROUP_PREFIX));
     }
 
     #[test]

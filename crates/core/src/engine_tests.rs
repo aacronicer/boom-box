@@ -47,29 +47,43 @@ async fn wait_for(rx: &mut broadcast::Receiver<Event>, pred: impl Fn(&Event) -> 
     .expect("timed out waiting for event")
 }
 
-/// Waits until the backend reports the stream on `device`.
-async fn wait_on(b: &MockBackend, s: &StreamId, device: &str) {
-    let want = DeviceId::from(device);
+/// Waits until the backend reports the stream on exactly `devices`.
+async fn wait_on_set(b: &MockBackend, s: &StreamId, devices: &[&str]) {
+    let mut want: Vec<DeviceId> = devices.iter().map(|d| DeviceId::from(*d)).collect();
+    want.sort();
     tokio::time::timeout(Duration::from_secs(2), async {
-        while b.stream(s).and_then(|s| s.device_id) != Some(want.clone()) {
+        while b.stream(s).map(|s| s.device_ids) != Some(want.clone()) {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("stream {s} never reached {device}: {:?}", b.stream(s)));
+    .unwrap_or_else(|_| panic!("stream {s} never reached {devices:?}: {:?}", b.stream(s)));
+}
+
+/// Waits until the backend reports the stream on `device` alone.
+async fn wait_on(b: &MockBackend, s: &StreamId, device: &str) {
+    wait_on_set(b, s, &[device]).await;
+}
+
+async fn notice(rx: &mut broadcast::Receiver<Event>) -> String {
+    match wait_for(rx, |e| matches!(e, Event::Notice { .. })).await {
+        Event::Notice { text, .. } => text,
+        _ => unreachable!(),
+    }
 }
 
 /// Starts a stream in the backend and waits until the engine has seen it.
 async fn play(engine: &Engine, b: &MockBackend, app: &str, media: Option<crate::model::MediaInfo>) -> StreamId {
     let (_, mut rx) = engine.snapshot_and_subscribe();
-    let id = b.add_stream(app, &app[..1].to_uppercase().to_string(), media);
+    let name = format!("{}{}", app[..1].to_uppercase(), &app[1..]);
+    let id = b.add_stream(app, &name, media);
     wait_for(&mut rx, |e| matches!(e, Event::StreamStarted { stream } if stream.id == id)).await;
     id
 }
 
 fn is_route_to(ev: &Event, stream: &StreamId, device: &str) -> bool {
-    matches!(ev, Event::RouteChanged { stream_id, device_id: Some(d), .. }
-        if stream_id == stream && d.as_str() == device)
+    matches!(ev, Event::RouteChanged { stream_id, device_ids, .. }
+        if stream_id == stream && device_ids.len() == 1 && device_ids[0].as_str() == device)
 }
 
 #[tokio::test]
@@ -84,15 +98,15 @@ async fn route_moves_every_stream_of_the_app_and_is_saved() {
     assert_eq!(snap.streams.len(), 3);
     assert_eq!(snap.devices.len(), 3);
 
-    engine.handle(Command::Route { stream_id: tab1.clone(), device_id: JBL.into() }).await.unwrap();
+    engine.handle(Command::Route { stream_id: tab1.clone(), device_ids: vec![JBL.into()] }).await.unwrap();
     wait_for(&mut rx, |e| is_route_to(e, &tab1, JBL)).await;
     wait_for(&mut rx, |e| is_route_to(e, &tab2, JBL)).await;
-    assert_eq!(b.stream(&spotify).unwrap().device_id.unwrap().as_str(), SPEAKERS);
+    assert_eq!(b.stream(&spotify).unwrap().device_ids[0].as_str(), SPEAKERS);
 
     let routes = store.routes().unwrap();
     assert_eq!(routes.len(), 1);
     assert_eq!(routes[0].app_id.as_str(), "firefox");
-    assert_eq!(routes[0].device_id.as_str(), JBL);
+    assert_eq!(routes[0].device_ids[0].as_str(), JBL);
 }
 
 #[tokio::test]
@@ -102,7 +116,7 @@ async fn saved_route_applies_when_the_app_starts_playing() {
     let engine = start(&b, store).await;
     let first = play(&engine, &b, "spotify", None).await;
     wait_on(&b, &first, SPEAKERS).await;
-    engine.route(&first, &DAC.into()).await.unwrap();
+    engine.route(&first, &[DAC.into()]).await.unwrap();
     engine.set_volume(VolumeTarget::Stream(first.clone()), 40).await.unwrap();
     b.remove_stream(&first);
 
@@ -124,7 +138,7 @@ async fn saved_routes_survive_a_restart() {
     let s = b.add_stream("spotify", "Spotify", None);
     {
         let engine = start(&b, store.clone()).await;
-        engine.route(&s, &JBL.into()).await.unwrap();
+        engine.route(&s, &[JBL.into()]).await.unwrap();
         wait_on(&b, &s, JBL).await;
     }
     // New session: the app plays again on the default device.
@@ -140,9 +154,9 @@ async fn disconnect_moves_to_fallback_and_reconnect_moves_back() {
     let engine = start(&b, mem_store()).await;
     let s = play(&engine, &b, "spotify", None).await;
     wait_on(&b, &s, SPEAKERS).await;
-    engine.route(&s, &JBL.into()).await.unwrap();
+    engine.route(&s, &[JBL.into()]).await.unwrap();
     wait_on(&b, &s, JBL).await;
-    engine.set_fallback(Some(DAC.into())).unwrap();
+    engine.set_fallback(Some(DAC.into())).await.unwrap();
     let (_, mut rx) = engine.snapshot_and_subscribe();
 
     b.remove_device(&JBL.into());
@@ -156,7 +170,7 @@ async fn disconnect_moves_to_fallback_and_reconnect_moves_back() {
     let snap = engine.snapshot();
     let jbl = snap.devices.iter().find(|d| d.id.as_str() == JBL).unwrap();
     assert!(!jbl.connected);
-    assert_eq!(snap.routes[0].device_id.as_str(), JBL);
+    assert_eq!(snap.routes[0].device_ids[0].as_str(), JBL);
 
     b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
     wait_for(&mut rx, |e| matches!(e, Event::DeviceConnected { device } if device.id.as_str() == JBL)).await;
@@ -168,7 +182,7 @@ async fn disconnect_without_fallback_leaves_os_default() {
     let b = backend();
     let engine = start(&b, mem_store()).await;
     let s = play(&engine, &b, "spotify", None).await;
-    engine.route(&s, &JBL.into()).await.unwrap();
+    engine.route(&s, &[JBL.into()]).await.unwrap();
     wait_on(&b, &s, JBL).await;
     let (_, mut rx) = engine.snapshot_and_subscribe();
     b.remove_device(&JBL.into());
@@ -188,11 +202,11 @@ async fn route_to_offline_device_is_saved_for_later() {
     tokio::time::sleep(Duration::from_millis(20)).await;
     let (_, mut rx) = engine.snapshot_and_subscribe();
 
-    engine.route(&s, &JBL.into()).await.unwrap();
+    engine.route(&s, &[JBL.into()]).await.unwrap();
     let notice = wait_for(&mut rx, |e| matches!(e, Event::Notice { .. })).await;
     let Event::Notice { text, .. } = notice else { unreachable!() };
     assert!(text.contains("offline"), "{text}");
-    assert_eq!(b.stream(&s).unwrap().device_id.unwrap().as_str(), SPEAKERS);
+    assert_eq!(b.stream(&s).unwrap().device_ids[0].as_str(), SPEAKERS);
 
     b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
     wait_on(&b, &s, JBL).await;
@@ -203,7 +217,7 @@ async fn unroute_forgets_and_returns_to_default() {
     let b = backend();
     let engine = start(&b, mem_store()).await;
     let s = play(&engine, &b, "spotify", None).await;
-    engine.route(&s, &JBL.into()).await.unwrap();
+    engine.route(&s, &[JBL.into()]).await.unwrap();
     wait_on(&b, &s, JBL).await;
     engine.handle(Command::Unroute { stream_id: s.clone() }).await.unwrap();
     wait_on(&b, &s, SPEAKERS).await;
@@ -238,12 +252,198 @@ async fn bad_commands_are_rejected() {
     let engine = start(&b, mem_store()).await;
     let s = play(&engine, &b, "game", None).await;
 
-    let err = engine.route(&"nope".into(), &JBL.into()).await.unwrap_err();
+    let err = engine.route(&"nope".into(), &[JBL.into()]).await.unwrap_err();
     assert!(matches!(err, EngineError::UnknownStream(_)));
-    let err = engine.route(&s, &"nope".into()).await.unwrap_err();
+    let err = engine.route(&s, &["nope".into()]).await.unwrap_err();
     assert!(matches!(err, EngineError::UnknownDevice(_)));
     let err = engine.media(&s, MediaAction::Next).await.unwrap_err();
     assert!(matches!(err, EngineError::Backend(_)), "no media session: {err}");
-    assert!(engine.set_fallback(Some("nope".into())).is_err());
+    assert!(engine.set_fallback(Some("nope".into())).await.is_err());
     assert!(engine.handle(Command::Auth { token: "x".into() }).await.is_err());
+    let err = engine.route(&s, &[]).await.unwrap_err();
+    assert!(matches!(err, EngineError::InvalidCommand(_)));
+}
+
+#[tokio::test]
+async fn route_to_several_devices_plays_on_all_of_them() {
+    let b = backend();
+    let store = mem_store();
+    let engine = start(&b, store.clone()).await;
+    let tab1 = play(&engine, &b, "firefox", None).await;
+    let tab2 = play(&engine, &b, "firefox", None).await;
+
+    // Duplicates and order don't matter.
+    engine.route(&tab1, &[JBL.into(), DAC.into(), JBL.into()]).await.unwrap();
+    wait_on_set(&b, &tab1, &[DAC, JBL]).await;
+    wait_on_set(&b, &tab2, &[DAC, JBL]).await;
+    let routes = store.routes().unwrap();
+    assert_eq!(routes[0].device_ids, vec![DeviceId::from(DAC), DeviceId::from(JBL)]);
+
+    // Routing back to one device replaces the set.
+    engine.route(&tab2, &[SPEAKERS.into()]).await.unwrap();
+    wait_on(&b, &tab1, SPEAKERS).await;
+    assert_eq!(store.routes().unwrap()[0].device_ids, vec![DeviceId::from(SPEAKERS)]);
+}
+
+#[tokio::test]
+async fn group_keeps_playing_when_one_member_disconnects() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    engine.set_fallback(Some(SPEAKERS.into())).await.unwrap();
+    let s = play(&engine, &b, "spotify", None).await;
+    engine.route(&s, &[JBL.into(), DAC.into()]).await.unwrap();
+    wait_on_set(&b, &s, &[DAC, JBL]).await;
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+
+    b.remove_device(&JBL.into());
+    let text = notice(&mut rx).await;
+    assert!(text.contains("keeps playing on DAC"), "{text}");
+    wait_on(&b, &s, DAC).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(b.stream(&s).unwrap().device_ids, vec![DeviceId::from(DAC)], "not moved to the fallback");
+
+    b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
+    wait_on_set(&b, &s, &[DAC, JBL]).await;
+}
+
+#[tokio::test]
+async fn group_moves_to_fallback_when_every_member_is_gone_and_back_after() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    engine.set_fallback(Some(SPEAKERS.into())).await.unwrap();
+    let s = play(&engine, &b, "spotify", None).await;
+    engine.route(&s, &[JBL.into(), DAC.into()]).await.unwrap();
+    wait_on_set(&b, &s, &[DAC, JBL]).await;
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+
+    b.remove_device(&JBL.into());
+    b.remove_device(&DAC.into());
+    wait_on(&b, &s, SPEAKERS).await;
+    let text = notice(&mut rx).await;
+    assert!(text.contains("keeps playing on DAC"), "first: {text}");
+    let text = notice(&mut rx).await;
+    assert!(text.contains("Moved Spotify to Speakers"), "second: {text}");
+
+    b.add_device(device(DAC, "DAC", DeviceKind::Usb));
+    wait_on(&b, &s, DAC).await;
+    b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
+    wait_on_set(&b, &s, &[DAC, JBL]).await;
+}
+
+#[tokio::test]
+async fn offline_members_join_the_group_when_they_connect() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let s = play(&engine, &b, "spotify", None).await;
+    b.remove_device(&JBL.into());
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+
+    engine.route(&s, &[JBL.into(), DAC.into()]).await.unwrap();
+    let text = notice(&mut rx).await;
+    assert!(text.contains("JBL is offline. Spotify will also play there"), "{text}");
+    wait_on(&b, &s, DAC).await;
+
+    b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
+    wait_on_set(&b, &s, &[DAC, JBL]).await;
+    let text = notice(&mut rx).await;
+    assert!(text.contains("JBL connected. Spotify is playing there again"), "{text}");
+}
+
+#[tokio::test]
+async fn group_without_fallback_goes_to_the_default_when_every_member_is_gone() {
+    // A group stream stays on its (now silent) group sink when its members
+    // vanish, so the engine must hand it back to the OS itself.
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let s = play(&engine, &b, "spotify", None).await;
+    engine.route(&s, &[JBL.into(), DAC.into()]).await.unwrap();
+    wait_on_set(&b, &s, &[DAC, JBL]).await;
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+
+    b.remove_device(&JBL.into());
+    b.remove_device(&DAC.into());
+    let text = notice(&mut rx).await;
+    assert!(text.contains("keeps playing on DAC"), "first: {text}");
+    let text = notice(&mut rx).await;
+    assert!(text.contains("moved to the default device"), "second: {text}");
+    wait_on(&b, &s, SPEAKERS).await;
+
+    b.add_device(device(DAC, "DAC", DeviceKind::Usb));
+    wait_on(&b, &s, DAC).await;
+    b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
+    wait_on_set(&b, &s, &[DAC, JBL]).await;
+}
+
+#[tokio::test]
+async fn group_whose_fallback_member_leaves_last_goes_to_the_default() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    engine.set_fallback(Some(DAC.into())).await.unwrap();
+    let s = play(&engine, &b, "spotify", None).await;
+    engine.route(&s, &[JBL.into(), DAC.into()]).await.unwrap();
+    wait_on_set(&b, &s, &[DAC, JBL]).await;
+
+    b.remove_device(&JBL.into());
+    wait_on(&b, &s, DAC).await;
+    b.remove_device(&DAC.into());
+    wait_on(&b, &s, SPEAKERS).await;
+}
+
+#[tokio::test]
+async fn setting_a_fallback_moves_apps_whose_devices_are_all_offline() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let s = play(&engine, &b, "spotify", None).await;
+    engine.route(&s, &[JBL.into()]).await.unwrap();
+    wait_on(&b, &s, JBL).await;
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+    b.remove_device(&JBL.into());
+    assert!(notice(&mut rx).await.contains("moved to the default device"));
+    wait_on(&b, &s, SPEAKERS).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(b.stream(&s).unwrap().device_ids, vec![DeviceId::from(SPEAKERS)]);
+
+    engine.set_fallback(Some(DAC.into())).await.unwrap();
+    wait_on(&b, &s, DAC).await;
+
+    b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
+    wait_on(&b, &s, JBL).await;
+}
+
+#[tokio::test]
+async fn resync_after_lag_reapplies_saved_routes() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let s = play(&engine, &b, "spotify", None).await;
+    engine.route(&s, &[JBL.into()]).await.unwrap();
+    wait_on(&b, &s, JBL).await;
+
+    // A Bluetooth blip during a burst of events: without yielding, so the
+    // engine misses the removal and the reconnect and must resync.
+    b.remove_device(&JBL.into());
+    b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
+    for _ in 0..400 {
+        b.add_device(device(DAC, "DAC", DeviceKind::Usb));
+    }
+    assert_eq!(b.stream(&s).unwrap().device_ids, vec![DeviceId::from(SPEAKERS)]);
+    wait_on(&b, &s, JBL).await;
+}
+
+#[tokio::test]
+async fn reconnect_restores_a_stream_left_unlinked() {
+    // Only one output: when it goes away the stream has nowhere to play.
+    let b = Arc::new(MockBackend::new());
+    let mut jbl = device(JBL, "JBL", DeviceKind::Bluetooth);
+    jbl.is_default = true;
+    b.add_device(jbl.clone());
+    let engine = start(&b, mem_store()).await;
+    let s = play(&engine, &b, "spotify", None).await;
+    engine.route(&s, &[JBL.into()]).await.unwrap();
+    b.remove_device(&JBL.into());
+    wait_on_set(&b, &s, &[]).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
+    wait_on(&b, &s, JBL).await;
 }

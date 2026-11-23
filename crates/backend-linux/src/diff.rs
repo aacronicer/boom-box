@@ -116,7 +116,7 @@ mod tests {
         g.links.get_mut(&9).unwrap().input_node = 2;
         let ev = Model::diff(&old, &Model::build(&g, |_| None));
         assert_eq!(ev.len(), 1);
-        assert!(matches!(&ev[0], BackendEvent::StreamChanged(s) if s.device_id.as_ref().unwrap().as_str() == "bluez_output.b"));
+        assert!(matches!(&ev[0], BackendEvent::StreamChanged(s) if s.device_ids == vec![DeviceId::from("bluez_output.b")]));
     }
 
     #[test]
@@ -127,7 +127,7 @@ mod tests {
         g.links.clear();
         let ev = Model::diff(&old, &Model::build(&g, |_| None));
         assert_eq!(ev.len(), 2);
-        assert!(matches!(&ev[0], BackendEvent::StreamChanged(s) if s.device_id.is_none()));
+        assert!(matches!(&ev[0], BackendEvent::StreamChanged(s) if s.device_ids.is_empty()));
         assert!(matches!(&ev[1], BackendEvent::DeviceRemoved(d) if d.as_str() == "alsa_output.a"));
     }
 
