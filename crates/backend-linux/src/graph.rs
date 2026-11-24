@@ -90,9 +90,10 @@ impl NodeEntry {
         self.is_any_sink() && self.prop("node.name").is_some_and(|n| n.starts_with(GROUP_PREFIX))
     }
 
-    /// A real output device.
+    /// A real output device. Not our group sinks, and not PipeWire's "Dummy
+    /// Output" placeholder (`auto_null`), which only exists when nothing else does.
     pub fn is_sink(&self) -> bool {
-        self.is_any_sink() && !self.is_group_sink()
+        self.is_any_sink() && !self.is_group_sink() && self.prop("node.name") != Some("auto_null")
     }
 
     /// The streams a group sink uses to feed its members: plumbing, not apps.
@@ -646,6 +647,14 @@ mod tests {
         g.nodes.remove(&82);
         let tab = g.streams().into_iter().find(|s| s.stream.id.as_str() == "435").unwrap();
         assert_eq!(tab.stream.device_ids, vec![DeviceId::from("alsa_output.pci-0000_00_1f.3.analog-stereo")]);
+    }
+
+    #[test]
+    fn the_dummy_output_placeholder_is_not_a_device() {
+        let mut g = sample();
+        g.nodes.insert(500, node(500, &[("node.name", "auto_null"), ("node.description", "Dummy Output"), ("object.serial", "999"), ("media.class", "Audio/Sink")], vec![1.0]));
+        assert!(g.devices().iter().all(|d| d.id.as_str() != "auto_null"));
+        assert!(g.sink(&"auto_null".into()).is_none(), "nothing can be routed to it");
     }
 
     #[test]

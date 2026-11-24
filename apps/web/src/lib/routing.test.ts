@@ -55,8 +55,11 @@ const route = (device_ids: string[]): SavedRoute => ({ app_id: "spotify", app_na
 const devices = [device("a"), device("c", { connected: false }), device("b"), device("d")];
 
 describe("pickerDevices", () => {
-  test("lists connected devices first, then offline, keeping order", () => {
-    expect(pickerDevices(devices).map((d) => d.id)).toEqual(["a", "b", "d", "c"]);
+  test("lists only connected devices by default, keeping order", () => {
+    expect(pickerDevices(devices).map((d) => d.id)).toEqual(["a", "b", "d"]);
+  });
+  test("keeps offline devices the app's route still includes, after the connected ones", () => {
+    expect(pickerDevices(devices, ["c", "zzz"]).map((d) => d.id)).toEqual(["a", "b", "d", "c"]);
   });
 });
 

@@ -14,6 +14,7 @@ import {
 } from "@dnd-kit/core";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import { DeviceCard } from "./components/DeviceCard";
 import { Header } from "./components/Header";
@@ -74,7 +75,9 @@ function Empty({ legend, text }: { legend: string; text: string }) {
 function Dashboard() {
   const hasSnapshot = useApp((s) => s.hasSnapshot);
   const streams = useApp((s) => s.streams);
-  const devices = useApp((s) => s.devices);
+  // Only devices that are here now. The core also remembers absent ones (for
+  // saved routes), but listing them is clutter.
+  const devices = useApp(useShallow((s) => s.devices.filter((d) => d.connected)));
   const status = useApp((s) => s.status);
   const [dragId, setDragId] = useState<string | null>(null);
 
@@ -156,7 +159,7 @@ function Dashboard() {
                   <Placeholder />
                 </>
               ) : devices.length === 0 ? (
-                <Empty legend="No outputs" text="Connect headphones or a speaker to this computer and it appears here." />
+                <Empty legend="No outputs" text="Connect headphones or a speaker to this computer and it shows up here." />
               ) : (
                 devices.map((d) => <DeviceCard key={d.id} device={d} dragging={dragId !== null} />)
               )}

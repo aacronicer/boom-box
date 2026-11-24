@@ -111,7 +111,7 @@ function PickerSheet({ stream }: { stream: Stream }) {
   });
   const firstRef = useRef<HTMLInputElement>(null);
 
-  const list = pickerDevices(devices);
+  const list = pickerDevices(devices, route?.device_ids);
   const connected = list.filter((d) => d.connected);
   // Only offer devices the UI can show a row for.
   const chosen = list.filter((d) => selected.has(d.id)).map((d) => d.id);

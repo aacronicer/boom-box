@@ -20,7 +20,7 @@ use tracing::{debug, info, warn};
 
 use crate::backend::{AudioBackend, BackendError, BackendEvent};
 use crate::model::{
-    AppId, Device, DeviceId, MediaAction, SavedRoute, Stream, StreamId, clamp_level,
+    AppId, Device, DeviceId, INTERNAL_DEVICE_PREFIX, MediaAction, SavedRoute, Stream, StreamId, clamp_level,
     normalize_devices,
 };
 use crate::protocol::{Command, Event, NoticeLevel, Snapshot, VolumeTarget};
@@ -348,6 +348,9 @@ impl Engine {
     }
 
     fn remember(&self, device: &Device) {
+        if device.id.as_str().starts_with(INTERNAL_DEVICE_PREFIX) {
+            return;
+        }
         let known = KnownDevice {
             id: device.id.clone(),
             name: device.name.clone(),

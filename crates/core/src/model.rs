@@ -175,6 +175,11 @@ pub fn normalize_devices(mut ids: Vec<DeviceId>) -> Vec<DeviceId> {
     ids
 }
 
+/// Device ids starting with this are Boom Box's own internal outputs (e.g. the
+/// Linux backend's multi-device group sinks), never real devices: backends
+/// don't report them, and the engine never remembers them.
+pub const INTERNAL_DEVICE_PREFIX: &str = "boombox.";
+
 /// Clamps a volume level to 0–100.
 pub fn clamp_level(level: u8) -> u8 {
     level.min(100)

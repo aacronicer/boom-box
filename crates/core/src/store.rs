@@ -30,6 +30,10 @@ pub struct PairedClient {
 
 const SETTING_FALLBACK: &str = "fallback_device_id";
 
+/// Remembered devices unseen this long are forgotten, unless a saved route or
+/// the fallback still points at them.
+const FORGET_DEVICES_AFTER_SECS: i64 = 30 * 24 * 60 * 60;
+
 /// Thread-safe handle to the database. Calls are short and synchronous.
 pub struct Store {
     conn: Mutex<Connection>,
@@ -116,7 +120,9 @@ impl Store {
             tx.pragma_update(None, "user_version", i as i64 + 1)?;
             tx.commit()?;
         }
-        Ok(Self { conn: Mutex::new(conn) })
+        let store = Self { conn: Mutex::new(conn) };
+        store.prune_devices(now() - FORGET_DEVICES_AFTER_SECS)?;
+        Ok(store)
     }
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
@@ -183,6 +189,24 @@ impl Store {
             })
         })?;
         rows.collect()
+    }
+
+    /// Forgets Boom Box's internal outputs (remembered by older versions) and
+    /// devices last seen before `seen_before` that nothing refers to any more.
+    /// Returns how many were removed.
+    pub fn prune_devices(&self, seen_before: i64) -> StoreResult<usize> {
+        let conn = self.conn();
+        let internal = format!("{}%", crate::model::INTERNAL_DEVICE_PREFIX);
+        let n = conn.execute(
+            "DELETE FROM devices WHERE id LIKE ?1 ESCAPE '\\'
+               OR (last_seen < ?2
+                   AND id NOT IN (SELECT value FROM settings WHERE key = ?3)
+                   AND NOT EXISTS (
+                     SELECT 1 FROM routes, json_each(routes.device_ids)
+                     WHERE json_each.value = devices.id))",
+            params![internal.replace('_', "\\_"), seen_before, SETTING_FALLBACK],
+        )?;
+        Ok(n)
     }
 
     pub fn remember_device(&self, device: &KnownDevice) -> StoreResult<()> {
@@ -340,6 +364,33 @@ mod tests {
         let routes = s.routes().unwrap();
         assert_eq!(routes[0].device_ids, vec![DeviceId::from("bluez_output.jbl")]);
         assert_eq!(routes[0].volume, Some(60));
+    }
+
+    #[test]
+    fn pruning_forgets_internal_and_stale_unused_devices() {
+        let s = Store::open_in_memory().unwrap();
+        let dev = |id: &str| KnownDevice { id: id.into(), name: id.into(), kind: DeviceKind::Virtual };
+        for id in ["boombox.group.abc", "old.unused", "old.routed", "old.fallback", "fresh"] {
+            s.remember_device(&dev(id)).unwrap();
+        }
+        s.save_route(&SavedRoute {
+            app_id: "spotify".into(),
+            app_name: "Spotify".into(),
+            device_ids: vec!["old.routed".into(), "fresh".into()],
+            volume: None,
+        })
+        .unwrap();
+        s.set_fallback_device(Some(&"old.fallback".into())).unwrap();
+        s.conn()
+            .execute("UPDATE devices SET last_seen = 0 WHERE id LIKE 'old.%' OR id LIKE 'boombox.%'", [])
+            .unwrap();
+
+        assert_eq!(s.prune_devices(1000).unwrap(), 2);
+        let left: Vec<String> = s.known_devices().unwrap().into_iter().map(|d| d.id.0).collect();
+        assert!(left.contains(&"old.routed".to_string()), "still in a saved route: {left:?}");
+        assert!(left.contains(&"old.fallback".to_string()), "still the fallback: {left:?}");
+        assert!(left.contains(&"fresh".to_string()), "seen recently: {left:?}");
+        assert!(!left.iter().any(|d| d.starts_with("boombox.") || d == "old.unused"), "{left:?}");
     }
 
     #[test]

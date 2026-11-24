@@ -6,9 +6,14 @@ import type { Device, DeviceId, SavedRoute, Stream } from "@boombox/protocol";
 
 import { NOTABLE_LATENCY_MS, formatSeconds } from "./format";
 
-/** Picker order: connected devices first, then offline ones, each in the core's order. */
-export function pickerDevices(devices: readonly Device[]): Device[] {
-  return [...devices.filter((d) => d.connected), ...devices.filter((d) => !d.connected)];
+/**
+ * The picker's rows: every connected device, then only those offline devices
+ * the app's saved route still includes (so they can be unticked). Other
+ * remembered-but-absent devices stay out of the way. Core order within each.
+ */
+export function pickerDevices(devices: readonly Device[], keep: Iterable<DeviceId> = []): Device[] {
+  const kept = new Set(keep);
+  return [...devices.filter((d) => d.connected), ...devices.filter((d) => !d.connected && kept.has(d.id))];
 }
 
 /**
