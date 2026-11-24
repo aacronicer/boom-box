@@ -1,62 +1,72 @@
 // SPDX-License-Identifier: Apache-2.0
+// Shown when this browser has no valid token: the boom box, switched off,
+// with the pairing steps on the console.
+
 import { useApp } from "../store";
-import { Wordmark } from "./Header";
+import { Badge, BoomboxShell, Dial, Panel } from "./Boombox";
+import { DialReadout } from "./Header";
 
 const STEPS = [
-  "On your computer, open Boom Box and choose Pair phone.",
+  "On your computer, open Boom Box and press Pair phone.",
   "Point this phone's camera at the QR code and open the link.",
 ];
 
-/** Shown when this browser has no valid token. */
 export function NotPaired() {
   const pairingIn = useApp((s) => s.pairingIn);
   const working = pairingIn.phase === "working";
 
+  const top = (
+    <div className="flex min-w-0 flex-col gap-3">
+      <h1 className="sr-only">Boom Box</h1>
+      <Badge />
+      <Dial tuned={false}>
+        <DialReadout status={working ? "connecting" : "unpaired"} name={working ? "Pairing…" : null} />
+      </Dial>
+    </div>
+  );
+
   return (
-    <main className="safe-x flex min-h-dvh items-center justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      <div className="animate-fade w-full max-w-sm py-10">
-        <h1 className="sr-only">Boom Box</h1>
-        <Wordmark led={working ? "led-amber led-blink" : ""}>
-          <span className="legend pl-[18px] text-[12px] text-ink-2">{working ? "Pairing" : "Not paired"}</span>
-        </Wordmark>
+    <BoomboxShell live={false} top={top}>
+      <main className="mx-auto w-full max-w-lg">
+        <Panel id="pair-steps" title={working ? "Pairing" : "Not paired"} note="Phone remote">
+          <div className="py-5">
+            {working ? (
+              <div role="status">
+                <h2 className="text-[20px] leading-tight font-semibold">Pairing with your computer…</h2>
+                <p className="mt-2 text-[15px] text-ink-2">This takes a second.</p>
+              </div>
+            ) : (
+              <>
+                <h2 className="text-[20px] leading-tight font-semibold">Connect this phone</h2>
+                <p className="mt-2 text-[15px] text-ink-2">
+                  Boom Box sends every app's sound to the speaker or headphones you pick. Pair this phone once to
+                  control it from here.
+                </p>
 
-        <div className="mt-8 border-t border-rule pt-6">
-          {working ? (
-            <div role="status">
-              <h2 className="text-[22px] leading-tight font-semibold">Pairing with your computer…</h2>
-              <p className="mt-2 text-[15px] text-ink-2">This takes a second.</p>
-            </div>
-          ) : (
-            <>
-              <h2 className="text-[22px] leading-tight font-semibold">Connect this phone</h2>
-              <p className="mt-2 text-[15px] text-ink-2">
-                Boom Box sends every app's sound to the speaker or headphones you pick. Pair this device once to
-                control it from here.
-              </p>
+                {pairingIn.phase === "failed" && (
+                  <div role="alert" className="mt-5 flex items-start gap-3 border-l-2 border-lamp-off bg-[#050506] px-3 py-3 text-[13px]">
+                    <span className="lamp lamp-off mt-[5px]" aria-hidden="true" />
+                    <p>{pairingIn.message}</p>
+                  </div>
+                )}
 
-              {pairingIn.phase === "failed" && (
-                <div role="alert" className="mt-6 flex items-start gap-3 border-l-2 border-led-red bg-well px-3 py-3 text-[13px]">
-                  <span className="led led-red mt-[5px]" aria-hidden="true" />
-                  <p>{pairingIn.message}</p>
-                </div>
-              )}
+                <ol className="mt-5 divide-y divide-rule">
+                  {STEPS.map((text, i) => (
+                    <li key={text} className="flex items-baseline gap-4 py-3.5">
+                      <span className="vfd text-[14px]">{String(i + 1).padStart(2, "0")}</span>
+                      <span className="text-[15px] leading-snug">{text}</span>
+                    </li>
+                  ))}
+                </ol>
 
-              <ol className="mt-6 divide-y divide-rule border-y border-rule">
-                {STEPS.map((text, i) => (
-                  <li key={text} className="flex items-baseline gap-4 py-3.5">
-                    <span className="readout text-[13px] text-ink-2">{String(i + 1).padStart(2, "0")}</span>
-                    <span className="text-[15px] leading-snug">{text}</span>
-                  </li>
-                ))}
-              </ol>
-
-              <p className="mt-6 text-[13px] text-ink-2">
-                Were you paired before? The computer may have removed this device. Scan a new code to reconnect.
-              </p>
-            </>
-          )}
-        </div>
-      </div>
-    </main>
+                <p className="mt-4 text-[13px] text-ink-2">
+                  Were you paired before? The computer may have removed this phone. Scan a new code to reconnect.
+                </p>
+              </>
+            )}
+          </div>
+        </Panel>
+      </main>
+    </BoomboxShell>
   );
 }

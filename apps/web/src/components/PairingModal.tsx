@@ -72,13 +72,13 @@ export function PairingModal() {
             Scan with the phone's camera. It must be on the same Wi-Fi as this computer.
           </p>
         </div>
-        <button ref={closeRef} type="button" onClick={close} className="btn btn-icon btn-quiet" aria-label="Close">
+        <button ref={closeRef} type="button" onClick={close} className="key key-square key-ghost" aria-label="Close">
           <CloseIcon size={18} />
         </button>
       </div>
 
       <div className="mt-5 flex justify-center px-5">
-        <div className="relative grid size-56 place-items-center overflow-hidden rounded-[2px] border border-rule-strong bg-[var(--qr-bg)] p-3 sm:size-60">
+        <div className="relative grid size-56 place-items-center overflow-hidden rounded-[4px] border-[6px] border-[#efe7d2] bg-[var(--qr-bg)] shadow-[0_3px_8px_rgba(0,0,0,0.5)] p-3 sm:size-60">
           {pairing.status === "ready" ? (
             <img
               src={qrSrc(pairing.qrSvg)}
@@ -101,12 +101,12 @@ export function PairingModal() {
 
       {pairing.status === "ready" && (
         <div className="mt-4 space-y-3 px-5">
-          <div className="flex items-center gap-2 rounded-[2px] border border-rule bg-well pl-3">
-            <code className="readout min-w-0 flex-1 truncate text-[12px] text-ink-2 select-all">{pairing.url}</code>
+          <div className="vfd-glass flex items-center gap-2 pl-3">
+            <code className="vfd min-w-0 flex-1 truncate text-[12px] select-all">{pairing.url}</code>
             <button
               type="button"
               onClick={() => void copy(pairing.url)}
-              className="btn btn-icon btn-quiet"
+              className="key key-square key-ghost"
               aria-label={copied ? "Copied" : "Copy link"}
             >
               {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
@@ -115,7 +115,7 @@ export function PairingModal() {
           {!expired && (
             <p className="flex items-center justify-center gap-2 text-ink-2" aria-live="off">
               <span className="legend text-[12px]">Expires in</span>
-              <span className="readout text-[14px] text-ink">{formatCountdown(remaining)}</span>
+              <span className="vfd text-[15px]">{formatCountdown(remaining)}</span>
             </p>
           )}
         </div>
@@ -125,7 +125,7 @@ export function PairingModal() {
         <button
           type="button"
           onClick={requestPairing}
-          className="btn btn-primary mx-5 mt-4 h-12 w-[calc(100%-2.5rem)] text-[15px]"
+          className="key key-chrome mx-5 mt-4 h-12 w-[calc(100%-2.5rem)] text-[15px]"
         >
           Make a new code
         </button>

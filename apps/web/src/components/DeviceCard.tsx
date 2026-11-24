@@ -34,7 +34,7 @@ function PlayingHere({ streams, device }: { streams: Stream[]; device: Device })
             </span>
             {also && (
               <span
-                className="readout shrink-0 truncate text-[11px] text-ink-2 uppercase max-w-[45%]"
+                className="vfd max-w-[45%] shrink-0 truncate text-[11px] uppercase"
                 title={`Also playing on ${others.join(", ")}, in sync`}
               >
                 {also}
@@ -53,6 +53,18 @@ interface Props {
   dragging: boolean;
 }
 
+/** A tiny speaker grille with the device's kind in the middle. */
+function GrilleBadge({ device }: { device: Device }) {
+  const offline = !device.connected;
+  return (
+    <span className="chrome grid size-11 shrink-0 place-items-center rounded-full p-[3px] shadow-[0_2px_4px_rgba(0,0,0,0.5)]" aria-hidden="true">
+      <span className="grille grid size-full place-items-center rounded-full">
+        <DeviceKindIcon kind={device.kind} size={17} className={offline ? "text-ink-2" : "text-vfd"} />
+      </span>
+    </span>
+  );
+}
+
 export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) {
   const streams = useApp(useShallow((s) => s.streams.filter((x) => x.device_ids.includes(device.id))));
   const isFallback = useApp((s) => s.fallbackDeviceId === device.id);
@@ -66,23 +78,21 @@ export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) 
     <article
       ref={setNodeRef}
       aria-label={`${device.name}${offline ? ", offline" : ""}`}
-      className={`relative min-w-0 py-4 transition-[background-color,box-shadow] ${
-        isOver ? "bg-raised shadow-[inset_2px_0_0_var(--amber)]" : ""
+      className={`relative min-w-0 rounded-[10px] py-4 transition-[outline-color] ${
+        isOver ? "outline-2 outline-offset-2 outline-accent" : "outline-transparent"
       }`}
     >
-      <div className="flex min-w-0 items-start gap-3">
-        <span className={`led mt-[6px] ${offline ? "led-red" : "led-green"}`} aria-hidden="true" />
+      <div className="flex min-w-0 items-center gap-3">
+        <GrilleBadge device={device} />
         <div className="min-w-0 flex-1">
-          <h3 className={`line-clamp-2 text-[15px] leading-tight font-semibold break-words ${offline ? "text-ink-2" : ""}`}>
-            {device.name}
+          <h3 className="flex min-w-0 items-center gap-2 text-[15px] leading-tight font-semibold">
+            <span className={`lamp ${offline ? "lamp-off" : "lamp-on"}`} aria-hidden="true" />
+            <span className={`line-clamp-2 break-words ${offline ? "text-ink-2" : ""}`}>{device.name}</span>
           </h3>
-          <p className="readout mt-1.5 flex min-w-0 items-center gap-2 text-[12px] text-ink-2">
-            <DeviceKindIcon kind={device.kind} size={14} className="shrink-0" />
-            <span className="truncate">
-              <span className="sr-only">{offline ? "" : "Connected, "}</span>
-              {deviceMeta(device, adapter)}
-              {device.is_default && device.connected && <span title="The system's default output"> · DEFAULT</span>}
-            </span>
+          <p className="vfd mt-1.5 truncate text-[12px] leading-none">
+            <span className="sr-only">{offline ? "" : "Connected, "}</span>
+            {deviceMeta(device, adapter)}
+            {device.is_default && device.connected && <span title="The system's default output"> · DEFAULT</span>}
           </p>
         </div>
         <button
@@ -91,13 +101,13 @@ export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) 
           aria-label={isFallback ? `Stop using ${device.name} as fallback` : `Use ${device.name} as fallback`}
           title={
             isFallback
-              ? "Fallback: an app lands here when all of its outputs disconnect"
-              : "Make this the fallback output"
+              ? "Fallback: an app lands here when all of its speakers disconnect"
+              : "Make this the fallback speaker"
           }
           onClick={() => void command({ type: "set_fallback", device_id: isFallback ? null : device.id })}
-          className={`btn btn-quiet -mt-2.5 -mr-2 px-2 text-[12px] ${isFallback ? "!text-ink" : ""}`}
+          className="key px-2.5 text-[12px]"
         >
-          <span className={`led ${isFallback ? "led-amber" : ""}`} aria-hidden="true" />
+          <span className={`lamp ${isFallback ? "lamp-vfd" : ""}`} aria-hidden="true" />
           Fallback
         </button>
       </div>
@@ -113,7 +123,7 @@ export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) 
       </div>
 
       <div className="flex min-w-0 items-baseline gap-2.5">
-        <span className="legend shrink-0 text-[12px] text-ink-2" aria-hidden="true">
+        <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
           From
         </span>
         <div className="min-w-0 flex-1">
@@ -123,8 +133,8 @@ export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) 
 
       {dragging && (
         <span
-          className={`legend pointer-events-none absolute top-3 right-0 border px-2 py-1.5 text-[12px] ${
-            isOver ? "border-amber bg-amber text-amber-ink" : "border-rule-strong bg-panel text-ink-2"
+          className={`legend pointer-events-none absolute top-2 right-0 rounded-[4px] px-2 py-1.5 text-[11px] ${
+            isOver ? "bg-accent text-black" : "vfd-glass text-vfd"
           }`}
           aria-hidden="true"
         >

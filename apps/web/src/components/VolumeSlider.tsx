@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { throttle } from "../lib/throttle";
 import { VolumeIcon } from "./Icons";
@@ -23,7 +23,7 @@ interface Props {
 }
 
 /**
- * Level meter with a fader cap. Optimistic: moves instantly, sends at most every 60 ms, and
+ * Slide fader with a display readout. Optimistic: moves instantly, sends at most every 60 ms, and
  * ignores the core's echoes while the user is still dragging.
  */
 export function VolumeSlider({ value, muted, disabled, label, onChange }: Props) {
@@ -72,8 +72,7 @@ export function VolumeSlider({ value, muted, disabled, label, onChange }: Props)
         disabled={disabled}
         aria-label={label}
         aria-valuetext={muted ? `${shown} percent, muted` : `${shown} percent`}
-        className={`meter ${muted ? "is-muted" : ""}`}
-        style={{ "--pct": `${shown}%` } as CSSProperties}
+        className="fader"
         onChange={(e) => {
           const level = Number(e.currentTarget.value);
           hold();
@@ -85,7 +84,7 @@ export function VolumeSlider({ value, muted, disabled, label, onChange }: Props)
           send.flush();
         }}
       />
-      <span className="readout w-[3ch] shrink-0 text-right text-[13px] text-ink-2" aria-hidden="true">
+      <span className={`vfd w-[3ch] shrink-0 text-right text-[14px] ${muted ? "opacity-50" : ""}`} aria-hidden="true">
         {readout(shown)}
       </span>
     </div>

@@ -30,7 +30,7 @@ function Key({ state }: { state: AllState }) {
     <span
       aria-hidden="true"
       className={`grid size-5 shrink-0 place-items-center rounded-[2px] border transition-colors ${
-        on ? "border-amber bg-amber text-amber-ink" : "border-rule-strong bg-well"
+        on ? "border-black bg-vfd text-black shadow-[0_0_8px_var(--vfd)]" : "border-black bg-[#050506] shadow-[inset_0_1px_2px_rgba(0,0,0,0.9)]"
       }`}
     >
       {state === "all" && <CheckIcon size={13} strokeWidth={3} />}
@@ -58,7 +58,7 @@ function Row({ label, detail, icon, state, dim = false, onToggle, inputRef }: Ro
   }, [state]);
 
   return (
-    <label className="relative flex min-h-14 cursor-pointer items-center gap-3 px-5 py-2 transition-colors select-none hover:bg-panel active:bg-well has-[input:focus-visible]:outline-2 has-[input:focus-visible]:-outline-offset-2 has-[input:focus-visible]:outline-amber">
+    <label className="relative flex min-h-14 cursor-pointer items-center gap-3 px-5 py-2 transition-colors select-none hover:bg-panel-2 active:bg-black/40 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:-outline-offset-2 has-[input:focus-visible]:outline-accent">
       <input
         ref={(el) => {
           localRef.current = el;
@@ -81,7 +81,7 @@ function Row({ label, detail, icon, state, dim = false, onToggle, inputRef }: Ro
         <span id={labelId} className={`line-clamp-2 text-[15px] leading-snug font-semibold break-words ${dim ? "text-ink-2" : ""}`} title={label}>
           {label}
         </span>
-        <span id={detailId} className="readout mt-0.5 block truncate text-[11px] text-ink-2 uppercase">
+        <span id={detailId} className="mt-0.5 block truncate font-mono text-[11px] text-ink-2 uppercase">
           {detail}
         </span>
       </span>
@@ -144,7 +144,7 @@ function PickerSheet({ stream }: { stream: Stream }) {
       <div className="flex shrink-0 items-start gap-3 border-b border-rule py-3 pr-3 pl-5">
         <div className="min-w-0 flex-1 pt-1">
           <p className="legend text-[12px] text-ink-2" aria-hidden="true">
-            Route
+            Speaker selector
           </p>
           <h2 id="picker-title" className="mt-1.5 truncate text-[17px] leading-tight font-semibold">
             Play {name} on…
@@ -153,7 +153,7 @@ function PickerSheet({ stream }: { stream: Stream }) {
             Pick one or more. Boom Box remembers this for {name}.
           </p>
         </div>
-        <button type="button" onClick={close} className="btn btn-icon btn-quiet" aria-label="Close">
+        <button type="button" onClick={close} className="key key-square key-ghost" aria-label="Close">
           <CloseIcon size={18} />
         </button>
       </div>
@@ -198,8 +198,8 @@ function PickerSheet({ stream }: { stream: Stream }) {
           {warnings.length > 0 && (
             <ul className="flex flex-col gap-1.5" aria-label="Heads-up">
               {warnings.map((w) => (
-                <li key={w.key} className="flex items-start gap-2.5 border-l-2 border-amber bg-well px-3 py-2 text-[13px] leading-snug">
-                  <span className="led led-amber mt-[5px]" aria-hidden="true" />
+                <li key={w.key} className="flex items-start gap-2.5 border-l-2 border-vfd bg-[#050506] px-3 py-2 text-[13px] leading-snug">
+                  <span className="lamp lamp-vfd mt-[5px]" aria-hidden="true" />
                   <span className="min-w-0 break-words">{w.text}</span>
                 </li>
               ))}
@@ -220,18 +220,18 @@ function PickerSheet({ stream }: { stream: Stream }) {
           type="button"
           onClick={play}
           disabled={count === 0}
-          className="btn btn-primary mt-2 h-12 w-full text-[15px]"
+          className="key key-chrome mt-2 h-12 w-full text-[15px]"
         >
           {primaryLabel(count)}
         </button>
         <div className="mt-2 flex items-center gap-2">
           {route && (
-            <button type="button" onClick={reset} className="btn btn-quiet -ml-3.5">
+            <button type="button" onClick={reset} className="key key-ghost -ml-3.5">
               <ResetIcon size={16} />
               Reset to default
             </button>
           )}
-          <button type="button" onClick={close} className="btn btn-quiet -mr-3.5 ml-auto">
+          <button type="button" onClick={close} className="key key-ghost -mr-3.5 ml-auto">
             Cancel
           </button>
         </div>

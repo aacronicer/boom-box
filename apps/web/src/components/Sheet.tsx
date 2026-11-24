@@ -94,7 +94,7 @@ export function Sheet({ onClose, labelledBy, describedBy, initialFocus, returnFo
         aria-modal="true"
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
-        className={`animate-slide relative w-full overscroll-contain rounded-t-[4px] border border-rule-strong bg-raised shadow-[var(--sheet-shadow)] sm:rounded-[4px] ${className}`}
+        className={`module animate-slide relative w-full overscroll-contain rounded-t-[16px] sm:rounded-[16px] ${className}`}
       >
         {children}
       </div>

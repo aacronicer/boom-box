@@ -9,9 +9,9 @@ const LIFETIME: Record<NoticeLevel, number> = { info: 4500, warning: 6500, error
 
 /** The status lamp on each strip. */
 const LED: Record<NoticeLevel, string> = {
-  info: "led-green",
-  warning: "led-amber",
-  error: "led-red",
+  info: "lamp-on",
+  warning: "lamp-vfd",
+  error: "lamp-off",
 };
 
 function ToastItem({ toast }: { toast: Toast }) {
@@ -24,11 +24,11 @@ function ToastItem({ toast }: { toast: Toast }) {
   return (
     <li
       role={toast.level === "error" ? "alert" : "status"}
-      className="animate-slide pointer-events-auto flex w-full items-start gap-3 rounded-[2px] border border-rule-strong bg-well py-1 pr-1 pl-3.5 shadow-[var(--sheet-shadow)]"
+      className="vfd-glass animate-slide pointer-events-auto flex w-full items-start gap-3 border border-black py-1 pr-1 pl-3.5 shadow-[var(--sheet-shadow)]"
     >
-      <span className={`led ${LED[toast.level]} mt-[17px]`} aria-hidden="true" />
-      <p className="readout min-w-0 flex-1 py-3 text-[13px] leading-snug">{toast.text}</p>
-      <button type="button" onClick={() => dismiss(toast.id)} className="btn btn-icon btn-quiet" aria-label="Dismiss">
+      <span className={`lamp ${LED[toast.level]} mt-[17px]`} aria-hidden="true" />
+      <p className="vfd min-w-0 flex-1 py-3 text-[13px] leading-snug">{toast.text}</p>
+      <button type="button" onClick={() => dismiss(toast.id)} className="key key-square key-ghost" aria-label="Dismiss">
         <CloseIcon size={16} />
       </button>
     </li>

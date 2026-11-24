@@ -7,19 +7,20 @@
     },
     "apps/desktop": {
       "name": "@boombox/desktop",
-      "version": "0.3.0",
+      "version": "0.3.2",
       "devDependencies": {
         "@tauri-apps/cli": "^2.12.6",
       },
     },
     "apps/web": {
       "name": "@boombox/web",
-      "version": "0.3.0",
+      "version": "0.3.2",
       "dependencies": {
         "@boombox/protocol": "workspace:*",
         "@dnd-kit/core": "^6.3.1",
         "@fontsource/barlow-condensed": "^5.3.0",
         "@fontsource/jetbrains-mono": "^5.3.0",
+        "@fontsource/permanent-marker": "^5.3.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "zustand": "^5.1.0",
@@ -37,7 +38,7 @@
     },
     "packages/protocol": {
       "name": "@boombox/protocol",
-      "version": "0.3.0",
+      "version": "0.3.2",
     },
   },
   "packages": {
@@ -62,6 +63,8 @@
     "@fontsource/barlow-condensed": ["@fontsource/barlow-condensed@5.3.0", "", {}, "sha512-RA7MmIx0v3eQ6Gcf74qLVLOwLB0GpPOzx+eU9iG/AmCnSJGcIWYeU8y6CEMGZ210MGwGg5CZhzLkkvyZdTTk1g=="],
 
     "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@5.3.0", "", {}, "sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A=="],
+
+    "@fontsource/permanent-marker": ["@fontsource/permanent-marker@5.3.0", "", {}, "sha512-ZO/NtYW4SCc/iY8N3dmjWyDITcXJ/vhWZFgnwRcvzwCKKnScMrM/a2/6VHlsjCVuIgmPzNrCFbedEYhv+/jJBg=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 

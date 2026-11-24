@@ -11,8 +11,8 @@ export function UpdateBanner() {
   const pageStale = mismatch === "core_newer";
 
   return (
-    <div className="safe-x bg-amber text-amber-ink" role="alert">
-      <div className="mx-auto flex max-w-[1120px] items-center gap-3 py-2">
+    <div className="safe-x bg-vfd text-black" role="alert">
+      <div className="mx-auto flex max-w-[1280px] items-center gap-3 py-2">
         <p className="flex min-w-0 flex-1 items-baseline gap-3 py-1 text-[13px] font-medium">
           <span className="legend shrink-0">Update</span>
           <span className="min-w-0 break-words">
@@ -25,7 +25,7 @@ export function UpdateBanner() {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="btn border-amber-ink text-amber-ink hover:!bg-transparent"
+            className="key"
           >
             <ResetIcon size={16} />
             Reload

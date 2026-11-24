@@ -1,31 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ReactNode } from "react";
+// The radio band across the top of the boom box: name plate, tuning dial
+// (which shows the computer's name and the link status) and the PAIR key.
 
 import { requestPairing } from "../lib/client";
 import type { ConnectionStatus } from "../lib/connection";
 import { useApp } from "../store";
+import { Badge, Dial } from "./Boombox";
 import { QrIcon } from "./Icons";
-import { UpdateBanner } from "./UpdateBanner";
 
-/** The power lamp next to the wordmark, and the status legend beside the server name. */
-const STATUS: Record<ConnectionStatus, { legend: string; led: string }> = {
-  online: { legend: "Online", led: "led-amber" },
-  connecting: { legend: "Connecting", led: "led-amber led-blink" },
-  offline: { legend: "Link lost", led: "led-red led-blink" },
-  unpaired: { legend: "Not paired", led: "" },
+const STATUS: Record<ConnectionStatus, { legend: string; lamp: string }> = {
+  online: { legend: "On air", lamp: "lamp-rec" },
+  connecting: { legend: "Tuning", lamp: "lamp-vfd lamp-blink" },
+  offline: { legend: "Link lost", lamp: "lamp-off lamp-blink" },
+  unpaired: { legend: "Not paired", lamp: "" },
 };
 
-/** Power lamp + BOOM BOX, with an optional line underneath. */
-export function Wordmark({ led = "led-amber", children }: { led?: string; children?: ReactNode }) {
+/** The dial's display line: status lamp, legend, and the computer's name. */
+export function DialReadout({ status, name }: { status: ConnectionStatus; name: string | null }) {
+  const { legend, lamp } = STATUS[status];
   return (
-    <span className="flex min-w-0 flex-col gap-1.5">
-      <span className="flex items-center gap-2.5">
-        <span className={`led ${led}`} aria-hidden="true" />
-        <span className="font-legend text-[24px] leading-none font-bold tracking-[0.06em] uppercase" aria-hidden="true">
-          Boom Box
-        </span>
-      </span>
-      {children}
+    <span className="flex min-w-0 flex-1 items-center gap-2" role="status">
+      <span className={`lamp ${lamp}`} aria-hidden="true" />
+      <span className="legend shrink-0 text-[11px] text-ink-2">{legend}</span>
+      {name && <span className="vfd min-w-0 truncate text-[14px] leading-none">{name}</span>}
     </span>
   );
 }
@@ -33,29 +30,24 @@ export function Wordmark({ led = "led-amber", children }: { led?: string; childr
 export function Header() {
   const status = useApp((s) => s.status);
   const serverName = useApp((s) => s.serverName);
-  const { legend, led } = STATUS[status];
 
   return (
-    <header className="sticky top-0 z-30 border-b border-rule bg-panel pt-[env(safe-area-inset-top)]">
+    <header className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <h1 className="sr-only">Boom Box</h1>
-      {/* Inside the sticky header so it stays in view while scrolling. */}
-      <UpdateBanner />
-      <div className="safe-x mx-auto flex h-[4.25rem] max-w-[1120px] items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <Wordmark led={led}>
-            <span className="flex min-w-0 items-center gap-2 pl-[18px] text-[12px] leading-none text-ink-2" role="status">
-              {serverName && <span className="readout min-w-0 truncate">{serverName}</span>}
-              {serverName && <span aria-hidden="true">·</span>}
-              <span className="legend shrink-0 text-[12px]">{legend}</span>
-            </span>
-          </Wordmark>
-        </div>
-        <button type="button" onClick={requestPairing} disabled={status !== "online"} className="btn">
-          <QrIcon size={18} />
-          <span>
-            Pair<span className="hidden min-[370px]:inline"> phone</span>
-          </span>
-        </button>
+      <Badge />
+      <button
+        type="button"
+        onClick={requestPairing}
+        disabled={status !== "online"}
+        className="key justify-self-end sm:order-last"
+      >
+        <QrIcon size={18} />
+        Pair phone
+      </button>
+      <div className="col-span-2 min-w-0 sm:col-span-1">
+        <Dial tuned={status === "online"}>
+          <DialReadout status={status} name={serverName} />
+        </Dial>
       </div>
     </header>
   );

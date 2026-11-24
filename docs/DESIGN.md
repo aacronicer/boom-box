@@ -1,92 +1,79 @@
 # Boom Box — Visual design
 
-Status: adopted 2026-11-25. Applies to every Boom Box UI: the desktop window, the phone remote, and later the native mobile app.
+Status: adopted 2026-11-25 (replaces the flat "hi-fi hardware" look of the same day, at the owner's request). Applies to every Boom Box UI: the desktop window, the phone remote, and later the native mobile app.
 
-## Direction: hi-fi hardware
+## Direction: the whole app is an 80s boom box
 
-Boom Box should look like a well-made piece of audio gear in a hi-fi rack — a routing pre-amp — not like a web template. Think of the front panels of Braun and Technics components, studio mixers and Teenage Engineering devices: matte surfaces, engraved legends, small LED indicators, level meters, rectangular controls. We borrow their discipline, not their textures: everything stays flat. No fake brushed metal, no screws, no wood.
+The window *is* a boom box: a carry handle on top, a plastic body, two big speaker grilles, a radio band with a tuning dial across the top, and a console in the middle where the real controls live: a tape deck for the apps that are playing, a speaker selector for the outputs, and preset memory for saved routes. It should feel like an object you could pick up — skeuomorphic, chunky, a bit of chrome — while staying as quick to use as a plain app.
 
-### Things we never do
+The design is original: it borrows the vocabulary of 1980s portable stereos (chrome trim, perforated grilles, cassette windows, piano keys, slide faders, analogue VU needles, a glowing dial), not any particular brand's model, logo or styling.
 
-These are what made the first UI look machine-generated:
+### Two finishes, following the system theme
 
-- glows, radial background gradients, coloured shadows
-- pill shapes and large rounded corners (anything above 4 px, except round LEDs)
-- frosted or blurred backdrops (glassmorphism)
-- floating cards with drop shadows as the main layout unit
-- count badges next to section titles (`PLAYING (2)`)
-- two-tone wordmarks, gradient text, gradient buttons
-- bouncy or springy motion
+| | Dark: **black & chrome** | Light: **silver & black** |
+| --- | --- | --- |
+| Body | black textured plastic, soft top highlight | brushed silver |
+| Panels (console, deck, dial) | recessed black | recessed black |
+| Trim, knobs, fader caps | chrome | chrome |
+| Display (dial window, readouts, toasts) | amber VFD glow | ice-blue VFD glow |
+| Needles, dial pointer | red-orange | red-orange |
 
-## Colour
+Both finishes put the controls on recessed black panels, so text contrast is the same in both; the finish changes the body, trim and display colour.
 
-Two panel finishes: **graphite** (dark, default) and **enamel** (light, follows `prefers-color-scheme`). One accent: **amber**, the colour of an indicator lamp. Green and red appear only as small LEDs, never as large fills.
+## Tokens
 
-| Token | Graphite (dark) | Enamel (light) | Used for |
+| Token | Black & chrome | Silver & black | Used for |
 | --- | --- | --- | --- |
-| `--panel` | `#16171a` | `#ece8df` | page / faceplate |
-| `--well` | `#0e0f11` | `#e0dbcd` | recessed areas: meter tracks, inputs, toasts |
-| `--raised` | `#1d1f23` | `#f6f3ec` | hovered or selected row, sheets |
-| `--rule` | `#2a2c31` | `#cfc8b8` | hairline engraving between rows and sections |
-| `--rule-strong` | `#666a72` | `#857c68` | control borders, sheet border (≥ 3:1 non-text contrast) |
-| `--ink` | `#ebe7dc` | `#1c1b18` | primary text, legends on buttons |
-| `--ink-2` | `#a19d92` | `#55514a` | secondary text, section legends (≥ 4.5:1 on panel) |
-| `--ink-3` | `#6f6c64` | `#8a8478` | decorative only (unlit LED, meter off-segments), never for text |
-| `--amber` | `#f2a33a` | `#a05500` | accent: lit LED, meter fill, selection, focus, primary button |
-| `--amber-ink` | `#1a1206` | `#fffaf0` | text on amber |
-| `--led-green` | `#6fd36a` | `#2c8a37` | connected / online |
-| `--led-red` | `#ef5a50` | `#b8372f` | offline / error |
-| `--meter-on` | `#d79237` | `#c47a1c` | lit meter segments: a calmer lamp than `--amber`, so a page of meters isn't loud |
-| `--meter-off` | `#2c2e33` | `#d3ccbb` | unlit meter segments (decorative) |
+| `--room` | `#0b0b0c` | `#cfd0cc` | behind the boom box |
+| `--body` | `#1b1b1e` | `#c9cac6` | the plastic/metal case |
+| `--body-hi` | `#2a2a2e` | `#e9eae6` | top highlight of the case |
+| `--panel` | `#101012` | `#121214` | recessed console panels |
+| `--panel-2` | `#18181b` | `#1b1b1e` | raised parts inside panels (cassette shell, keys) |
+| `--rule` | `#2c2c31` | `#2e2e33` | engraved lines on panels |
+| `--ink` | `#ece9e2` | `#ece9e2` | text on panels |
+| `--ink-2` | `#a9a59b` | `#a9a59b` | secondary text on panels |
+| `--body-ink` | `#d8d5cd` | `#1d1d1f` | text printed on the case (badge, section legends) |
+| `--vfd` | `#ffb547` | `#7fd8ff` | display text and glow |
+| `--accent` | `#ff5a36` | `#ff5a36` | needles, dial pointer, REC-style lamps, focus ring |
+| `--lamp-on` | `#5ce27a` | `#5ce27a` | connected / on lamps |
+| `--lamp-off` | `#ff4d40` | `#ff4d40` | offline lamps |
+| `--chrome` | gradient `#fafafa → #8d8d8d → #eaeaea → #6f6f6f` | same | trim, fader caps, handle |
 
 ## Type
 
-- **Body:** system UI sans (`system-ui`), 15 px; secondary lines 13 px. Plain sentence case for all real copy.
-- **Legends:** Barlow Condensed 600, uppercase, 12 px, `letter-spacing: 0.08em`, colour `--ink-2`. Used for section titles, control labels and button text, like the printed legends on a faceplate. Not for sentences.
-- **Readouts:** JetBrains Mono 400/500 with tabular figures, for every number and technical value: volume `079`, latency `145 ms`, adapter `hci0`, server name, pairing countdown.
-- **Wordmark:** `BOOM BOX` in Barlow Condensed 700, single colour `--ink`, preceded by a small round power LED (amber when connected, `--ink-3` when not).
+- **Body text:** system sans, 15 px; 13 px secondary.
+- **Legends** printed on the case and panels: Barlow Condensed 600, uppercase, letter-spaced (`TAPE DECK`, `SPEAKERS`, `MEMORY`).
+- **Badge:** `BOOM BOX` in Barlow Condensed 700 italic on a chrome plate, with a small model line (`STEREO RADIO CASSETTE · BBX-1`).
+- **Display:** JetBrains Mono in the `--vfd` colour with a soft glow, for the dial window, readouts, volume numbers and toasts.
+- **Cassette labels:** Permanent Marker (hand-written) for the app name on each tape.
 
-Fonts are bundled with the app (`@fontsource`, SIL Open Font License), never loaded from a CDN: the phone loads the UI from the user's own computer, often without internet.
+All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 
-## Shape and depth
+## Anatomy
 
-- Corner radius: **2 px** for controls and tags, **4 px** for sheets. Round only for LEDs.
-- Structure comes from **hairline rules** (`1px solid var(--rule)`), not boxes: sections are separated by a rule with the legend sitting on it, rows by a rule.
-- No drop shadows, except a single crisp one under an open sheet/dialog (`0 24px 48px rgba(0,0,0,.45)`).
-- Pressed controls sink: background goes one step darker and content moves down 1 px. That's the only "depth".
-- Modal backdrop: flat `rgba(0,0,0,.6)`, no blur.
+- **Handle:** chrome bar with two mounts above the body. Decorative.
+- **Radio band (top of the body):** badge on the left; the **dial window** in the middle — a glass strip with an FM scale (88–108) and a red pointer, showing the server name and status (`ON AIR` lamp when connected, blinking when reconnecting); the **PAIR PHONE** piano key on the right.
+- **Speakers:** two round perforated grilles with a woofer cone and a small tweeter, left and right of the console on wide screens (≥ 1024 px). They breathe very gently while something plays (off with reduced motion). On narrower screens they become grille strips above and below the console.
+- **VU meters:** two analogue needle meters (L/R) at the top of the console. Decorative: the needles sway while any app plays and rest at zero otherwise. They never carry information that isn't elsewhere.
+- **Tape deck (sources):** each playing app is a **cassette** in a deck window: shell, hand-written label (app name) with the track line printed below, two reels that turn while it plays, a tape window. Under it: piano keys (◀◀ ▶/❚❚ ▶▶), a slide **fader** for its volume with a VFD readout, the speakers it plays on as small lamp tags, and a `ROUTE` key.
+- **Speaker selector (outputs):** each connected device is a row with a mini grille badge (kind icon in the middle), name, VFD readout (`BT · 145 MS · DEFAULT`), its own fader, and a latching `FALLBACK` key with a lamp.
+- **Memory (saved routes):** preset rows, `Spotify → Speakers + Boult`, with a `CLEAR` key.
 
-## Components
+## Controls
 
-**Top bar.** Power LED + wordmark on the left; server name in mono and a status legend (`ONLINE` / `CONNECTING` / `LINK LOST`) next to it; `PAIR PHONE` button on the right. A rule underneath.
+- **Piano keys:** chunky rectangular keys on the panel, with a top highlight and a bottom edge; pressed keys travel down 2 px and lose the edge. Latching keys (fallback, picker choices) stay down and light their lamp. At least 44 × 44 px.
+- **Fader:** a native `<input type=range>` drawn as a dark slot with tick marks and a chrome cap with a grip line. Keyboard and screen readers keep working. A 3-digit VFD readout (`079`) sits next to it.
+- **Lamps:** small round lamps; colour is never the only signal (text equivalents for connected/offline/playing/on).
+- **Focus:** 2 px `--accent` ring, always visible.
 
-**Section header.** Legend on the left of a full-width hairline: `SOURCES ────────────`. No counts.
+## Dialogs
 
-**Source row (an app).** A row, not a card.
-1. Artwork 44 px square (2 px radius) or a monogram tile (`--well`, mono letters). Playback LED next to the app name: amber when playing, unlit when paused/no media.
-2. App name (15 px semibold) and the track line (13 px, `--ink-2`).
-3. Transport: three square 36 px buttons (previous, play/pause, next) with `--rule-strong` borders; play/pause filled `--ink` with `--panel` icon. Hidden when the app has no media session.
-4. Volume: a segmented level meter (see below) with the value as a 3-digit mono readout.
-5. Routing line: legend `OUT`, then one tag per device it plays on, then a `ROUTE` button that opens the device picker. Tags are rectangles with an LED dot (green connected, red offline) and the device's short name.
-
-**Output row (a device).** Status LED, device name, a mono readout line (`BT · HCI0 · 145 MS`, `WIRED · 21 MS · DEFAULT`, `WI-FI · ~2 S`; the adapter only appears on machines with more than one Bluetooth radio), a quiet `FALLBACK` latching button top right (no border, its own LED lights amber when on), the volume meter, and a `FROM` line listing the apps playing there in 13 px text. Offline devices: LED red, readout starts with `OFFLINE`, volume disabled.
-
-**Level meter (volume).** A native `<input type=range>` (keyboard and screen readers keep working) styled as a recessed 8 px `--well` track of fixed 6 px segments with 3 px gaps, so every meter looks the same at any width. Segments up to the value use `--meter-on`, the rest `--meter-off`. The thumb is a rectangular fader cap (12 × 24 px, `--ink`, 1 px radius) with a centre line, sitting on the edge of the lit part. A 3-digit mono readout (`079`) follows. Hit area stays 44 px tall.
-
-**Buttons.** Rectangular, 2 px radius, 1 px `--rule-strong` border, legend type. Primary: amber fill, `--amber-ink` text. Icon buttons are square. Minimum target 44 × 44 px on touch screens (the visible box may be smaller inside a larger hit area).
-
-**Device picker (sheet).** Bottom sheet on phones, centred dialog on desktop, `--raised` background, 4 px radius, `--rule-strong` border. Header legend `ROUTE · SPOTIFY` and a square close button. Each device is a channel row: a square LED key (hollow when off, amber when selected), kind icon, name, mono meta. `ALL DEVICES` row at the top. Warnings render as an amber-edged strip with an amber LED and plain sentence text. Primary button `PLAY HERE` / `PLAY ON 2 DEVICES`.
-
-**Toasts.** A status strip like a small LCD: `--well` background, mono 13 px text, LED coloured by level, square corners, bottom of the screen.
-
-**Saved routes.** Section `SAVED ROUTES`: rows reading `Spotify → Speakers + Boult` with a `CLEAR` legend button.
-
-**Empty states and screens.** Mono, uppercase legend plus one plain sentence, e.g. `NO SOURCES` / "Play something on this computer and it shows up here."
+Panels slide up from the bottom on phones and open centred on desktop, styled as a removable console module: black panel, chrome edge, legend on top. The device picker is a **speaker selector** of latching keys; the pairing sheet shows the QR on a paper label and the link in the display.
 
 ## Motion
 
-Only state changes animate: LEDs fade in 120 ms, meters follow the value without easing flourishes, sheets slide 160 ms ease-out. Respect `prefers-reduced-motion` (no slides, instant changes).
+Reels turn (~2 s per turn) only while that app plays; VU needles sway only while something plays; speakers breathe slowly. Everything stops under `prefers-reduced-motion`.
 
 ## Accessibility
 
-All text meets WCAG AA contrast (4.5:1, large text 3:1) in both finishes; `--ink-3` is never used for text. Measured: `--ink` ≥ 14:1, `--ink-2` ≥ 5.7:1 on every surface, text on amber ≥ 5.3:1, control borders and amber ≥ 3:1 against the panel. Focus is always visible: 2 px amber outline, 2 px offset. LED meaning is never colour-only: every LED has a text equivalent (`CONNECTED`, `OFFLINE`, the play/pause button state).
+Measured: on the black panels `--ink` ≥ 14:1, `--ink-2` ≥ 7:1, display colours ≥ 10:1, `--accent` ≥ 5.7:1; text printed on the case uses `--body-ink` (≥ 10:1 on `--body` in both finishes). Decoration (grilles, handle, VU meters, reels) is `aria-hidden`. Touch targets ≥ 44 px; no sideways scrolling at 360 px.

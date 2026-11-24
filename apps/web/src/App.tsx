@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+// The whole window is a boom box (docs/DESIGN.md): handle, case, radio band,
+// two speakers and a console with the tape deck, speakers and memory.
+
 import {
   DndContext,
   type DragEndEvent,
@@ -16,14 +19,16 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { BoomboxShell, Panel, VuMeters } from "./components/Boombox";
 import { DeviceCard } from "./components/DeviceCard";
-import { Header } from "./components/Header";
 import { DevicePicker } from "./components/DevicePicker";
+import { Header } from "./components/Header";
 import { NotPaired } from "./components/NotPaired";
 import { PairingModal } from "./components/PairingModal";
-import { SavedRoutes, SectionTitle } from "./components/SavedRoutes";
+import { SavedRoutes } from "./components/SavedRoutes";
 import { StreamCard, StreamPreview } from "./components/StreamCard";
 import { Toasts } from "./components/Toasts";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { command } from "./lib/client";
 import { useApp } from "./store";
 
@@ -41,7 +46,7 @@ class MouseAndPenSensor extends PointerSensor {
   ];
 }
 
-/** Prefer the card under the pointer; fall back to overlap for touch. */
+/** Prefer the row under the pointer; fall back to overlap for touch. */
 const collision: CollisionDetection = (args) => {
   const hits = pointerWithin(args);
   return hits.length > 0 ? hits : rectIntersection(args);
@@ -54,10 +59,10 @@ const prefersReducedMotion = () =>
 function Placeholder() {
   return (
     <div className="flex items-center gap-3 py-4" aria-hidden="true">
-      <div className="size-11 rounded-[2px] bg-well" />
+      <div className="size-11 rounded-full bg-panel-2" />
       <div className="flex-1 space-y-2">
-        <div className="h-3 w-1/3 bg-well" />
-        <div className="h-3 w-2/3 bg-well" />
+        <div className="h-3 w-1/3 rounded-sm bg-panel-2" />
+        <div className="h-3 w-2/3 rounded-sm bg-panel-2" />
       </div>
     </div>
   );
@@ -66,7 +71,7 @@ function Placeholder() {
 function Empty({ legend, text }: { legend: string; text: string }) {
   return (
     <div className="py-6">
-      <p className="readout text-[13px] font-medium tracking-[0.04em] text-ink uppercase">{legend}</p>
+      <p className="vfd text-[13px] font-medium tracking-[0.06em] uppercase">{legend}</p>
       <p className="mt-1.5 max-w-sm text-[13px] text-ink-2">{text}</p>
     </div>
   );
@@ -75,7 +80,7 @@ function Empty({ legend, text }: { legend: string; text: string }) {
 function Dashboard() {
   const hasSnapshot = useApp((s) => s.hasSnapshot);
   const streams = useApp((s) => s.streams);
-  // Only devices that are here now. The core also remembers absent ones (for
+  // Only speakers that are here now. The core also remembers absent ones (for
   // saved routes), but listing them is clutter.
   const devices = useApp(useShallow((s) => s.devices.filter((d) => d.connected)));
   const status = useApp((s) => s.status);
@@ -103,6 +108,7 @@ function Dashboard() {
 
   const dragged = dragId ? streams.find((s) => s.id === dragId) : undefined;
   const stale = hasSnapshot && status !== "online";
+  const live = status === "online" && streams.some((s) => s.media?.state === "playing");
 
   return (
     <DndContext
@@ -113,61 +119,59 @@ function Dashboard() {
       onDragCancel={() => setDragId(null)}
       accessibility={{
         screenReaderInstructions: {
-          draggable: "Use the Route button on a source to pick one or more outputs.",
+          draggable: "Use the Route key on a tape to pick one or more speakers.",
         },
       }}
     >
-      {stale && (
-        <div className="safe-x border-b border-rule bg-well" role="status">
-          <p className="mx-auto flex max-w-[1120px] items-center gap-2.5 py-2.5 text-[13px] text-ink">
-            <span className="led led-red led-blink" aria-hidden="true" />
-            <span className="readout tracking-[0.04em] uppercase">Link lost</span>
-            <span className="text-ink-2">Reconnecting to your computer…</span>
-          </p>
-        </div>
-      )}
+      <UpdateBanner />
+      <BoomboxShell live={live} top={<Header />}>
+        <main className={`flex min-w-0 flex-col gap-5 transition-opacity ${stale ? "opacity-60" : ""}`} aria-busy={!hasSnapshot}>
+          {stale && (
+            <p className="vfd-glass flex items-center gap-2.5 px-3 py-2.5 text-[13px]" role="status">
+              <span className="lamp lamp-off lamp-blink" aria-hidden="true" />
+              <span className="vfd tracking-[0.06em] uppercase">Link lost</span>
+              <span className="text-ink-2">Reconnecting to your computer…</span>
+            </p>
+          )}
 
-      <main
-        className={`safe-x mx-auto grid max-w-[1120px] gap-y-8 pt-4 pb-[calc(3rem+env(safe-area-inset-bottom))] transition-opacity lg:grid-cols-2 lg:pt-6 ${
-          stale ? "opacity-60" : ""
-        }`}
-        aria-busy={!hasSnapshot}
-      >
-        <section aria-labelledby="sources-title" className="min-w-0 lg:border-r lg:border-rule lg:pr-8">
-          <SectionTitle id="sources-title" title="Sources" hint="Drag onto an output to play only there" />
-          <div className="divide-y divide-rule">
-            {!hasSnapshot ? (
-              <>
-                <Placeholder />
-                <Placeholder />
-              </>
-            ) : streams.length === 0 ? (
-              <Empty legend="No sources" text="Play music, a video or a game on this computer and it shows up here." />
-            ) : (
-              streams.map((s) => <StreamCard key={s.id} stream={s} />)
-            )}
-          </div>
-        </section>
+          <VuMeters live={live} />
 
-        <div className="flex min-w-0 flex-col gap-8 lg:pl-8">
-          <section id="devices" aria-labelledby="outputs-title" className="scroll-mt-24">
-            <SectionTitle id="outputs-title" title="Outputs" />
-            <div className="divide-y divide-rule">
-              {!hasSnapshot ? (
-                <>
-                  <Placeholder />
-                  <Placeholder />
-                </>
-              ) : devices.length === 0 ? (
-                <Empty legend="No outputs" text="Connect headphones or a speaker to this computer and it shows up here." />
-              ) : (
-                devices.map((d) => <DeviceCard key={d.id} device={d} dragging={dragId !== null} />)
-              )}
+          <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <Panel id="deck-title" title="Tape deck" note="Apps playing" hint="Drag a tape onto a speaker">
+              <div className="divide-y divide-rule">
+                {!hasSnapshot ? (
+                  <>
+                    <Placeholder />
+                    <Placeholder />
+                  </>
+                ) : streams.length === 0 ? (
+                  <Empty legend="No tapes" text="Play music, a video or a game on this computer and it shows up here." />
+                ) : (
+                  streams.map((s) => <StreamCard key={s.id} stream={s} />)
+                )}
+              </div>
+            </Panel>
+
+            <div className="flex min-w-0 flex-col gap-5">
+              <Panel id="speakers-title" title="Speakers" note="Outputs">
+                <div className="divide-y divide-rule">
+                  {!hasSnapshot ? (
+                    <>
+                      <Placeholder />
+                      <Placeholder />
+                    </>
+                  ) : devices.length === 0 ? (
+                    <Empty legend="No speakers" text="Connect headphones or a speaker to this computer and it shows up here." />
+                  ) : (
+                    devices.map((d) => <DeviceCard key={d.id} device={d} dragging={dragId !== null} />)
+                  )}
+                </div>
+              </Panel>
+              {hasSnapshot && <SavedRoutes />}
             </div>
-          </section>
-          {hasSnapshot && <SavedRoutes />}
-        </div>
-      </main>
+          </div>
+        </main>
+      </BoomboxShell>
 
       <DragOverlay dropAnimation={prefersReducedMotion() ? null : undefined}>
         {dragged ? <StreamPreview stream={dragged} /> : null}
@@ -192,10 +196,5 @@ export function App() {
       </>
     );
   }
-  return (
-    <>
-      <Header />
-      <Dashboard />
-    </>
-  );
+  return <Dashboard />;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// A source: one app playing sound. Laid out as a row on the rack, not a card.
+// A source: one app playing sound, shown as a cassette in the tape deck, with
+// piano keys, a volume fader and the speakers it plays on underneath.
 
 import type { Device, MediaAction, Stream } from "@boombox/protocol";
 import { useDraggable } from "@dnd-kit/core";
@@ -9,11 +10,12 @@ import { command } from "../lib/client";
 import { initials, safeArtwork, streamSubtitle, streamTitle } from "../lib/format";
 import { type DeviceChip as DeviceChipInfo, chipName, streamChips, summarize } from "../lib/routing";
 import { useApp } from "../store";
-import { GripIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, ResetIcon } from "./Icons";
+import { NextIcon, PauseIcon, PlayIcon, PrevIcon, ResetIcon } from "./Icons";
 import { VolumeSlider } from "./VolumeSlider";
 
 export const streamDragId = (id: string) => `stream:${id}`;
 
+/** Album art, or the app's initials on a dark tile. */
 export function Artwork({ stream, size = 44 }: { stream: Stream; size?: number }) {
   const url = safeArtwork(stream.media?.artwork_url);
   const [failed, setFailed] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export function Artwork({ stream, size = 44 }: { stream: Stream; size?: number }
         height={size}
         draggable={false}
         onError={() => setFailed(url)}
-        className="shrink-0 rounded-[2px] border border-rule object-cover"
+        className="shrink-0 rounded-[3px] object-cover shadow-[0_1px_2px_rgba(0,0,0,0.5)]"
         style={style}
       />
     );
@@ -36,10 +38,65 @@ export function Artwork({ stream, size = 44 }: { stream: Stream; size?: number }
   return (
     <div
       aria-hidden="true"
-      className="readout grid shrink-0 place-items-center rounded-[2px] border border-rule bg-well font-medium text-ink-2"
-      style={{ ...style, fontSize: Math.max(10, size * 0.3) }}
+      className="grid shrink-0 place-items-center rounded-[3px] bg-[#2a2620] font-legend font-bold text-[#efe6d2]"
+      style={{ ...style, fontSize: Math.max(11, size * 0.34) }}
     >
       {initials(stream.app_name)}
+    </div>
+  );
+}
+
+/** A tape reel: a hub with spokes and a pack of tape around it. */
+function Reel({ pack, second }: { pack: number; second?: boolean }) {
+  return (
+    <svg viewBox="0 0 40 40" className="h-full w-auto" aria-hidden="true">
+      <circle cx="20" cy="20" r={pack} fill="#6b4a33" />
+      <circle cx="20" cy="20" r={pack} fill="none" stroke="#000" strokeOpacity=".35" />
+      <g className={`reel ${second ? "reel-b" : ""}`} style={{ transformOrigin: "20px 20px", transformBox: "view-box" }}>
+        <circle cx="20" cy="20" r="8.5" fill="#e6e1d6" />
+        {[0, 60, 120].map((a) => (
+          <rect key={a} x="19" y="12.5" width="2" height="15" fill="#1a1a1a" transform={`rotate(${a} 20 20)`} />
+        ))}
+        <circle cx="20" cy="20" r="3.4" fill="#e6e1d6" />
+        <circle cx="20" cy="20" r="1.6" fill="#1a1a1a" />
+      </g>
+    </svg>
+  );
+}
+
+/** The cassette itself: shell, paper label, reel window. */
+function Cassette({ stream, track, playing }: { stream: Stream; track: string; playing: boolean }) {
+  return (
+    <div className={`relative rounded-[10px] border border-black bg-[linear-gradient(180deg,#2c2c31,#19191c)] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_3px_8px_rgba(0,0,0,0.5)] ${playing ? "is-playing" : ""}`}>
+      {/* screws */}
+      {["top-1 left-1", "top-1 right-1", "bottom-1 left-1", "bottom-1 right-1"].map((p) => (
+        <span key={p} className={`absolute ${p} size-1.5 rounded-full bg-[#55555c] shadow-[inset_0_0_0_1px_#000]`} aria-hidden="true" />
+      ))}
+      {/* paper label */}
+      <div className="relative overflow-hidden rounded-[5px] bg-[#f1e9d6] px-2.5 pt-1.5 pb-2 text-[#1e1b16]">
+        <div className="absolute inset-x-0 top-0 h-1 bg-[#ff5a36]" aria-hidden="true" />
+        <div className="absolute inset-x-0 top-1 h-0.5 bg-[#f2a33a]" aria-hidden="true" />
+        <div className="mt-1.5 flex min-w-0 items-center gap-2.5">
+          <span className="grid size-6 shrink-0 place-items-center rounded-[3px] bg-[#1e1b16] font-legend text-[13px] font-bold text-[#f1e9d6]" aria-hidden="true">
+            A
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate font-marker text-[19px] leading-[1.15]">{stream.app_name}</h3>
+            <p className="truncate text-[12px] leading-tight text-[#4a4438]">{track || " "}</p>
+          </div>
+          <Artwork stream={stream} size={40} />
+        </div>
+      </div>
+      {/* reel window */}
+      <div className="mx-auto mt-2 flex h-11 w-[min(68%,240px)] items-center justify-between rounded-[22px] bg-[#1b1712] px-3 shadow-[inset_0_2px_6px_rgba(0,0,0,0.9),0_1px_0_rgba(255,255,255,0.08)]" aria-hidden="true">
+        <div className="h-9">
+          <Reel pack={playing ? 16 : 18} />
+        </div>
+        <div className="mx-1 mb-[7px] h-px flex-1 self-end bg-[#6b4a33]" />
+        <div className="h-9">
+          <Reel pack={playing ? 13 : 11} second />
+        </div>
+      </div>
     </div>
   );
 }
@@ -53,32 +110,20 @@ function Transport({ stream }: { stream: Stream }) {
   const name = stream.app_name;
 
   return (
-    <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`${name} playback`}>
-      <button
-        type="button"
-        className="btn btn-icon"
-        disabled={!media.can_previous}
-        onClick={() => send("previous")}
-        aria-label={`Previous track in ${name}`}
-      >
+    <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label={`${name} playback`}>
+      <button type="button" className="key key-square" disabled={!media.can_previous} onClick={() => send("previous")} aria-label={`Previous track in ${name}`}>
         <PrevIcon size={16} />
       </button>
       <button
         type="button"
-        className="btn btn-icon btn-key"
+        className="key key-square key-chrome"
         disabled={!canToggle}
         onClick={() => send(playing ? "pause" : "play")}
         aria-label={playing ? `Pause ${name}` : `Play ${name}`}
       >
         {playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
       </button>
-      <button
-        type="button"
-        className="btn btn-icon"
-        disabled={!media.can_next}
-        onClick={() => send("next")}
-        aria-label={`Next track in ${name}`}
-      >
+      <button type="button" className="key key-square" disabled={!media.can_next} onClick={() => send("next")} aria-label={`Next track in ${name}`}>
         <NextIcon size={16} />
       </button>
     </div>
@@ -89,36 +134,30 @@ function Tag({ chip, label }: { chip: DeviceChipInfo; label: string }) {
   const name = chip.device?.name ?? chip.id;
   const note = chip.offline ? (chip.playing ? "offline" : "offline, joins when it connects") : "";
   return (
-    <li
-      className={`tag max-w-[11rem] ${chip.offline ? "border-rule text-ink-2" : ""}`}
-      title={note ? `${name} (${note})` : name}
-    >
-      <span className={`led ${chip.offline ? "led-red" : "led-green"}`} aria-hidden="true" />
+    <li className={`tag max-w-[11rem] ${chip.offline ? "text-ink-2" : ""}`} title={note ? `${name} (${note})` : name}>
+      <span className={`lamp ${chip.offline ? "lamp-off" : "lamp-on"}`} aria-hidden="true" />
       <span className="truncate">{label}</span>
       {note && <span className="sr-only">, {note}</span>}
     </li>
   );
 }
 
-/**
- * Where a stream plays: one tag per device, "+N" past two. Saved devices that
- * are offline follow with a red lamp; they join when they connect.
- */
+/** Where a stream plays: one tag per speaker, "+N" past two. */
 function Outputs({ chips, devices }: { chips: DeviceChipInfo[]; devices: Device[] }) {
   const nowhere = !chips.some((c) => c.playing);
   if (chips.length === 0) {
-    return <span className="truncate text-[13px] text-ink-2">Not playing on a device</span>;
+    return <span className="truncate text-[13px] text-ink-2">Not playing on a speaker</span>;
   }
   const { shown, more } = summarize(chips, 2);
   const rest = chips.slice(shown.length).map((c) => c.device?.name ?? c.id);
   return (
-    <ul className="flex min-w-0 flex-wrap items-center gap-1.5" aria-label={nowhere ? "Saved devices" : "Playing on"}>
-      {nowhere && <li className="min-w-0 truncate text-[13px] text-ink-2">Not playing on a device</li>}
+    <ul className="flex min-w-0 flex-wrap items-center gap-1.5" aria-label={nowhere ? "Saved speakers" : "Playing on"}>
+      {nowhere && <li className="min-w-0 truncate text-[13px] text-ink-2">Not playing on a speaker</li>}
       {shown.map((c) => (
         <Tag key={c.id} chip={c} label={chipName(c.id, devices)} />
       ))}
       {more > 0 && (
-        <li className="tag readout text-ink-2" title={rest.join(", ")}>
+        <li className="tag vfd" title={rest.join(", ")}>
           <span aria-hidden="true">+{more}</span>
           <span className="sr-only">and {rest.join(", ")}</span>
         </li>
@@ -127,14 +166,13 @@ function Outputs({ chips, devices }: { chips: DeviceChipInfo[]; devices: Device[
   );
 }
 
-/** The compact row that follows the pointer while dragging. */
+/** The little cassette that follows the pointer while dragging. */
 export function StreamPreview({ stream }: { stream: Stream }) {
   return (
-    <div className="flex w-72 max-w-[80vw] cursor-grabbing items-center gap-3 rounded-[2px] border border-amber bg-raised p-2.5 shadow-[var(--sheet-shadow)]">
-      <Artwork stream={stream} size={36} />
-      <div className="min-w-0">
-        <div className="truncate text-[14px] font-semibold">{stream.app_name}</div>
-        <div className="truncate text-[12px] text-ink-2">{streamTitle(stream)}</div>
+    <div className="w-64 max-w-[80vw] cursor-grabbing rounded-[8px] border border-black bg-[linear-gradient(180deg,#2c2c31,#19191c)] p-1.5 shadow-[var(--sheet-shadow)] outline-2 outline-accent">
+      <div className="rounded-[4px] bg-[#f1e9d6] px-2 py-1.5 text-[#1e1b16]">
+        <div className="truncate font-marker text-[16px] leading-tight">{stream.app_name}</div>
+        <div className="truncate text-[11px] text-[#4a4438]">{streamTitle(stream)}</div>
       </div>
     </div>
   );
@@ -160,54 +198,47 @@ export const StreamCard = memo(function StreamCard({ stream }: { stream: Stream 
   return (
     <article
       ref={setNodeRef}
-      aria-label={`${stream.app_name}: ${title}`}
-      className={`group relative min-w-0 py-4 transition-[opacity,background-color] ${
-        picking ? "bg-raised shadow-[inset_2px_0_0_var(--amber)]" : ""
-      } ${isDragging ? "opacity-40" : ""}`}
+      aria-label={`${stream.app_name}: ${title}${stream.media ? (playing ? ", playing" : ", paused") : ""}`}
+      className={`relative grid min-w-0 items-center gap-x-5 py-4 transition-opacity md:grid-cols-[minmax(0,400px)_minmax(0,1fr)] ${isDragging ? "opacity-40" : ""}`}
     >
-      {/* Drag handle: artwork and titles. Buttons and the meter stay clickable. */}
+      {/* Drag handle: the cassette. Keys and the fader stay clickable. */}
       <div
         {...listeners}
-        className="flex cursor-grab touch-manipulation items-center gap-3 select-none active:cursor-grabbing"
-        title="Drag onto an output to play only there"
+        className={`max-w-[460px] cursor-grab touch-manipulation rounded-[11px] select-none active:cursor-grabbing ${picking ? "outline-2 outline-offset-2 outline-accent" : ""}`}
+        title="Drag onto a speaker to play only there"
       >
-        <Artwork stream={stream} />
-        <div className="min-w-0 flex-1">
-          <h3 className="flex min-w-0 items-center gap-2 text-[15px] leading-tight font-semibold">
-            <span className={`led ${stream.media && playing ? "led-amber" : ""}`} aria-hidden="true" />
-            <span className="truncate">{stream.app_name}</span>
-            {stream.media && <span className="sr-only">, {playing ? "playing" : "paused"}</span>}
-          </h3>
-          <p className="mt-1 truncate pl-4 text-[13px] text-ink-2">{track || " "}</p>
-        </div>
-        <GripIcon size={16} className="hidden shrink-0 text-ink-2 opacity-0 transition group-hover:opacity-100 sm:block" />
+        <Cassette stream={stream} track={track} playing={playing} />
       </div>
 
-      <div className="mt-2 flex min-w-0 items-center gap-3">
+      <div className="min-w-0">
+      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 md:mt-0">
         <Transport stream={stream} />
-        <VolumeSlider
-          value={stream.volume}
-          muted={stream.muted}
-          label={`${stream.app_name} volume`}
-          onChange={(level) => void command({ type: "set_volume", target: { stream: stream.id }, level })}
-        />
+        {/* Wraps onto its own line rather than shrinking into a stub. */}
+        <div className="flex min-w-0 flex-[1_1_220px]">
+          <VolumeSlider
+            value={stream.volume}
+            muted={stream.muted}
+            label={`${stream.app_name} volume`}
+            onChange={(level) => void command({ type: "set_volume", target: { stream: stream.id }, level })}
+          />
+        </div>
       </div>
 
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-[min(100%,13rem)] flex-1 items-center gap-2.5">
-          <span className="legend shrink-0 text-[12px] text-ink-2" aria-hidden="true">
+          <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
             Out
           </span>
           <Outputs chips={chips} devices={devices} />
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {route && (
             <button
               type="button"
               onClick={() => void command({ type: "unroute", stream_id: stream.id })}
-              className="btn btn-icon btn-quiet"
-              aria-label={`Reset ${stream.app_name} to the default device`}
-              title="Reset to default device"
+              className="key key-square key-ghost"
+              aria-label={`Reset ${stream.app_name} to the default speaker`}
+              title="Reset to default speaker"
             >
               <ResetIcon size={16} />
             </button>
@@ -218,12 +249,13 @@ export const StreamCard = memo(function StreamCard({ stream }: { stream: Stream 
             data-picker-for={stream.id}
             aria-expanded={picking}
             onClick={() => openPicker(stream.id)}
-            className="btn"
+            className="key"
           >
             Route
-            <span className="sr-only"> {stream.app_name} to devices</span>
+            <span className="sr-only"> {stream.app_name} to speakers</span>
           </button>
         </div>
+      </div>
       </div>
     </article>
   );

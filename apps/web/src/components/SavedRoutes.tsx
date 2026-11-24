@@ -1,34 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0
+// Memory: the saved routes, like the preset buttons on a radio.
+
 import { command } from "../lib/client";
 import { routeTargets } from "../lib/routing";
 import { useApp } from "../store";
+import { Panel } from "./Boombox";
 
 export function SavedRoutes() {
   const routes = useApp((s) => s.routes);
   const devices = useApp((s) => s.devices);
 
   return (
-    <section aria-labelledby="routes-title">
-      <SectionTitle id="routes-title" title="Saved routes" />
+    <Panel id="memory-title" title="Memory" note="Saved routes">
       {routes.length === 0 ? (
         <p className="py-4 text-[13px] text-ink-2">
-          The devices you pick are remembered per app, and used again the next time that app plays.
+          The speakers you pick are remembered per app, and used again the next time that app plays.
         </p>
       ) : (
         <ul className="divide-y divide-rule">
-          {routes.map((r) => {
+          {routes.map((r, i) => {
             const targets = routeTargets(r, devices);
             return (
               <li key={r.app_id} className="flex min-h-14 items-center gap-3 py-2">
+                <span className="vfd w-6 shrink-0 text-[13px]" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
                 <p className="min-w-0 flex-1 text-[14px] leading-snug break-words">
                   <span className="font-semibold">{r.app_name}</span>
                   <span className="text-ink-2" aria-hidden="true">
                     {" → "}
                   </span>
                   <span className="sr-only"> plays on </span>
-                  {targets.map((t, i) => (
+                  {targets.map((t, j) => (
                     <span key={t.id}>
-                      {i > 0 && (
+                      {j > 0 && (
                         <span className="text-ink-2">
                           <span aria-hidden="true"> + </span>
                           <span className="sr-only"> and </span>
@@ -36,12 +41,12 @@ export function SavedRoutes() {
                       )}
                       <span className={t.offline ? "text-ink-2" : ""} title={t.offline ? `${t.name} (offline)` : t.name}>
                         {t.name}
-                        {t.offline && <span className="readout text-[11px] whitespace-nowrap uppercase"> (offline)</span>}
+                        {t.offline && <span className="text-[11px] whitespace-nowrap uppercase"> (offline)</span>}
                       </span>
                     </span>
                   ))}
                   {r.volume !== null && (
-                    <span className="readout ml-2 text-[12px] whitespace-nowrap text-ink-2">
+                    <span className="vfd ml-2 text-[12px] whitespace-nowrap">
                       <span aria-hidden="true">VOL {String(r.volume).padStart(3, "0")}</span>
                       <span className="sr-only">, volume {r.volume} percent</span>
                     </span>
@@ -50,7 +55,7 @@ export function SavedRoutes() {
                 <button
                   type="button"
                   onClick={() => void command({ type: "forget_route", app_id: r.app_id })}
-                  className="btn btn-quiet"
+                  className="key px-3"
                   aria-label={`Forget the saved route for ${r.app_name}`}
                 >
                   Clear
@@ -60,19 +65,6 @@ export function SavedRoutes() {
           })}
         </ul>
       )}
-    </section>
-  );
-}
-
-/** A faceplate legend sitting on a hairline that runs to the edge. */
-export function SectionTitle({ id, title, hint }: { id: string; title: string; hint?: string }) {
-  return (
-    <div className="flex min-h-10 min-w-0 items-center gap-3">
-      <h2 id={id} className="legend shrink-0 text-ink-2">
-        {title}
-      </h2>
-      <span className="h-px min-w-6 flex-1 bg-rule" aria-hidden="true" />
-      {hint && <span className="hidden shrink-0 text-[12px] text-ink-2 sm:block">{hint}</span>}
-    </div>
+    </Panel>
   );
 }
