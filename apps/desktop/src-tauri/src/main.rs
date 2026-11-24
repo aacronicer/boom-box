@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use anyhow::{Context, Result};
-use boomboxd::{CoreOptions, DEFAULT_PORT, RunningCore};
+use boomboxd::{CoreOptions, RunningCore};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -140,9 +140,28 @@ fn bundled_web_dir(app: &AppHandle) -> Option<PathBuf> {
         .or_else(boomboxd::find_web_dir)
 }
 
+/// Core options, overridable with the same environment variables as
+/// `boomboxd` (`BOOMBOX_BIND`, `BOOMBOX_DATA_DIR`), e.g. to test a build on a
+/// spare port next to an installed copy.
+fn core_options(web_dir: Option<PathBuf>) -> Result<CoreOptions> {
+    let mut options = CoreOptions { web_dir, ..CoreOptions::default() };
+    if let Ok(bind) = std::env::var("BOOMBOX_BIND") {
+        options.bind = bind.parse().with_context(|| format!("BOOMBOX_BIND={bind} is not ip:port"))?;
+    }
+    if let Some(dir) = std::env::var_os("BOOMBOX_DATA_DIR") {
+        options.data_dir = Some(PathBuf::from(dir));
+    }
+    Ok(options)
+}
+
 /// Starts the core, or attaches to one that already holds the port.
 async fn start_or_attach(web_dir: Option<PathBuf>) -> Result<(Url, Option<RunningCore>)> {
-    let options = CoreOptions { web_dir, ..CoreOptions::default() };
+    let options = core_options(web_dir)?;
+    let port = options.bind.port();
+    let data_dir = match &options.data_dir {
+        Some(d) => d.clone(),
+        None => boomboxd::default_data_dir()?,
+    };
     match boomboxd::start(options).await {
         Ok(core) => {
             info!(addr = %core.addr(), "Boom Box core started");
@@ -150,13 +169,11 @@ async fn start_or_attach(web_dir: Option<PathBuf>) -> Result<(Url, Option<Runnin
             Ok((url, Some(core)))
         }
         Err(e) if boomboxd::is_addr_in_use(&e) => {
-            let data_dir = boomboxd::default_data_dir()?;
             let token = boomboxd::read_local_token(&data_dir).with_context(|| {
-                format!("port {DEFAULT_PORT} is in use by another program, not Boom Box")
+                format!("port {port} is in use by another program, not Boom Box")
             })?;
             warn!("a Boom Box core is already running; this window will use it");
-            let url = Url::parse(&boomboxd::local_url(DEFAULT_PORT, &token))
-                .context("bad local URL")?;
+            let url = Url::parse(&boomboxd::local_url(port, &token)).context("bad local URL")?;
             Ok((url, None))
         }
         Err(e) => Err(e),

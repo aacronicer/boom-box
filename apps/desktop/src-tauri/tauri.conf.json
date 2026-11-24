@@ -17,7 +17,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage"],
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage"
+    ],
     "category": "Music",
     "shortDescription": "Send each app's audio to the device you choose",
     "longDescription": "Boom Box routes each app's audio stream to the output device you choose (Bluetooth speaker, wired headphones, USB DAC), controlled from the desktop or your phone.",
@@ -30,6 +34,35 @@
     ],
     "resources": {
       "../../web/dist/": "web/"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libpipewire-0.3-0t64 | libpipewire-0.3-0",
+          "pipewire (>= 0.3.65)",
+          "wireplumber"
+        ],
+        "recommends": [
+          "pipewire-pulse",
+          "avahi-daemon"
+        ],
+        "section": "sound"
+      },
+      "rpm": {
+        "depends": [
+          "pipewire-libs >= 0.3.65",
+          "pipewire",
+          "wireplumber"
+        ],
+        "recommends": [
+          "pipewire-pulseaudio",
+          "avahi"
+        ],
+        "release": "1"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
     }
   }
 }

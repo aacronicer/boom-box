@@ -242,14 +242,22 @@ fn default_server_name() -> String {
         .unwrap_or_else(|| "Boom Box".to_owned())
 }
 
-/// `apps/web/dist` next to the current directory or the executable's repo checkout.
+/// Finds the built web UI: next to the executable (headless tarball), in a
+/// system install, or in a repo checkout during development.
 pub fn find_web_dir() -> Option<PathBuf> {
-    let mut candidates = vec![PathBuf::from("apps/web/dist")];
+    let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("web")); // boomboxd-<ver>-<arch>/web
+            candidates.push(dir.join("../share/boombox/web")); // <prefix>/bin + <prefix>/share
+        }
         // target/{debug,release}/<bin> -> repo root
         if let Some(root) = exe.parent().and_then(Path::parent).and_then(Path::parent) {
             candidates.push(root.join("apps/web/dist"));
         }
     }
+    candidates.push(PathBuf::from("/usr/share/boombox/web"));
+    candidates.push(PathBuf::from("/usr/lib/Boom Box/web")); // the desktop app's packages
+    candidates.push(PathBuf::from("apps/web/dist"));
     candidates.into_iter().find(|p| p.join("index.html").is_file())
 }
