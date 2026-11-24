@@ -1,19 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <!-- SPDX-License-Identifier: Apache-2.0 -->
-  <!-- Maskable: artwork kept inside the central 80% safe zone. -->
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ff8a5e"/>
-      <stop offset="1" stop-color="#ff6a3d"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" fill="#0d0d12"/>
-  <g transform="translate(256 256) scale(0.72) translate(-256 -256)">
-    <path d="M196 150v-18a26 26 0 0 1 26-26h68a26 26 0 0 1 26 26v18" fill="none" stroke="url(#g)" stroke-width="22" stroke-linecap="round"/>
-    <rect x="72" y="158" width="368" height="250" rx="72" fill="url(#g)"/>
-    <circle cx="178" cy="283" r="66" fill="#1b0a03"/>
-    <circle cx="334" cy="283" r="66" fill="#1b0a03"/>
-    <circle cx="178" cy="283" r="24" fill="url(#g)"/>
-    <circle cx="334" cy="283" r="24" fill="url(#g)"/>
+  <!-- Maskable: full-bleed faceplate, artwork kept inside the central 80% safe zone. -->
+  <rect width="512" height="512" fill="#16171a"/>
+  <g transform="translate(51.2 51.2) scale(0.8)">
+    <path d="M196 156v-26h120v26" fill="none" stroke="#ebe7dc" stroke-width="20" stroke-linejoin="miter"/>
+    <rect x="84" y="164" width="344" height="216" rx="10" fill="none" stroke="#ebe7dc" stroke-width="20"/>
+    <circle cx="182" cy="284" r="56" fill="none" stroke="#ebe7dc" stroke-width="20"/>
+    <circle cx="330" cy="284" r="56" fill="none" stroke="#ebe7dc" stroke-width="20"/>
+    <circle cx="182" cy="284" r="14" fill="#ebe7dc"/>
+    <circle cx="330" cy="284" r="14" fill="#ebe7dc"/>
+    <circle cx="256" cy="204" r="12" fill="#f2a33a"/>
   </g>
 </svg>

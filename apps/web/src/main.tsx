@@ -2,6 +2,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+// Bundled fonts (SIL Open Font License): served by the core, so phones need no internet.
+import "@fontsource/barlow-condensed/latin-600.css";
+import "@fontsource/barlow-condensed/latin-700.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
+
 import { App } from "./App";
 import "./index.css";
 import { boot } from "./lib/client";

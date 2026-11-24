@@ -84,7 +84,7 @@ export function Sheet({ onClose, labelledBy, describedBy, initialFocus, returnFo
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] sm:items-center sm:p-6">
       <div
-        className="animate-fade absolute inset-0 bg-black/55 backdrop-blur-sm"
+        className="animate-fade absolute inset-0 bg-black/60"
         onClick={() => onCloseRef.current()}
         aria-hidden="true"
       />
@@ -94,7 +94,7 @@ export function Sheet({ onClose, labelledBy, describedBy, initialFocus, returnFo
         aria-modal="true"
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
-        className={`animate-rise relative w-full overscroll-contain rounded-t-[1.75rem] border border-line-strong bg-surface shadow-lift sm:rounded-[1.75rem] ${className}`}
+        className={`animate-slide relative w-full overscroll-contain rounded-t-[4px] border border-rule-strong bg-raised shadow-[var(--sheet-shadow)] sm:rounded-[4px] ${className}`}
       >
         {children}
       </div>

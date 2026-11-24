@@ -104,7 +104,7 @@ Rust on the native side, TypeScript on the UI side; one UI codebase serves the d
 | Storage | SQLite (rusqlite, bundled) | Routes, remembered devices, settings, paired clients (token hashes) |
 | Shared types | ts-rs | Rust structs generate TS types; phone and desktop never drift |
 | Logging | tracing | Needed for debugging flaky Bluetooth |
-| UI | React + TypeScript + Vite + Tailwind, built with Bun | Shared by desktop window and PWA |
+| UI | React + TypeScript + Vite + Tailwind, built with Bun; look defined in `docs/DESIGN.md` ("hi-fi hardware") | Shared by desktop window and PWA |
 | UI state | Zustand, synced over WebSocket | Small, simple, live |
 | Phone v1 | PWA (vite-plugin-pwa) | No app store; Android and iOS on day one |
 | Phone v2 | Expo / React Native + react-native-zeroconf | Background discovery, lock-screen controls |
@@ -141,6 +141,7 @@ boom-box/
     protocol/       TS types generated from Rust (single source of truth)
   docs/
     BOOMBOX_REFERENCE.md   this file
+    DESIGN.md              visual design: hi-fi hardware look, tokens, components
   CLAUDE.md         instructions for Claude Code
   LICENSE           Apache 2.0
   NOTICE

@@ -80,3 +80,36 @@ export function latencyLabel(latencyMs: number | null | undefined): string | nul
   if (typeof latencyMs !== "number" || !Number.isFinite(latencyMs) || latencyMs < NOTABLE_LATENCY_MS) return null;
   return `~${formatSeconds(latencyMs)} behind`;
 }
+
+const KIND_CODE: Record<DeviceKind, string> = {
+  bluetooth: "BT",
+  wired: "Wired",
+  usb: "USB",
+  hdmi: "HDMI",
+  network: "Wi-Fi",
+  virtual: "Virtual",
+  other: "Speaker",
+};
+
+/** A delay as a readout: "145 ms" under a second, "~2 s" from there. */
+export function latencyReadout(latencyMs: number | null | undefined): string | null {
+  if (typeof latencyMs !== "number" || !Number.isFinite(latencyMs) || latencyMs < 0) return null;
+  return latencyMs < 1000 ? `${Math.round(latencyMs)} ms` : `~${formatSeconds(latencyMs)}`;
+}
+
+/**
+ * The mono line under a device's name, like a faceplate readout:
+ * "BT · HCI0 · 145 MS", "WIRED · 21 MS", "OFFLINE · WI-FI".
+ * `adapter` is shown only when the machine has more than one Bluetooth radio.
+ */
+export function deviceMeta(
+  device: { kind: DeviceKind | string; connected: boolean; latency_ms: number | null },
+  adapter: string | null,
+): string {
+  const kind = Object.hasOwn(KIND_CODE, device.kind) ? KIND_CODE[device.kind as DeviceKind] : "Speaker";
+  const parts = [device.connected ? null : "Offline", kind, adapter, device.connected ? latencyReadout(device.latency_ms) : null];
+  return parts
+    .filter((p): p is string => !!p)
+    .join(" · ")
+    .toUpperCase();
+}

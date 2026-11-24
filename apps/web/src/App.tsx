@@ -12,13 +12,12 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { useState } from "react";
 
 import { DeviceCard } from "./components/DeviceCard";
 import { Header } from "./components/Header";
 import { DevicePicker } from "./components/DevicePicker";
-import { MusicIcon, OfflineIcon, SpeakerIcon } from "./components/Icons";
 import { NotPaired } from "./components/NotPaired";
 import { PairingModal } from "./components/PairingModal";
 import { SavedRoutes, SectionTitle } from "./components/SavedRoutes";
@@ -50,29 +49,24 @@ const collision: CollisionDetection = (args) => {
 const prefersReducedMotion = () =>
   typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function Skeleton({ lines = 2 }: { lines?: number }) {
+/** A dark row while the first snapshot loads. */
+function Placeholder() {
   return (
-    <div className="rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-card" aria-hidden="true">
-      <div className="flex items-center gap-3">
-        <div className="skeleton size-14 rounded-2xl" />
-        <div className="flex-1 space-y-2">
-          <div className="skeleton h-3 w-1/3 rounded-full" />
-          <div className="skeleton h-4 w-2/3 rounded-full" />
-        </div>
+    <div className="flex items-center gap-3 py-4" aria-hidden="true">
+      <div className="size-11 rounded-[2px] bg-well" />
+      <div className="flex-1 space-y-2">
+        <div className="h-3 w-1/3 bg-well" />
+        <div className="h-3 w-2/3 bg-well" />
       </div>
-      {Array.from({ length: lines }, (_, i) => (
-        <div key={i} className="skeleton mt-4 h-2 rounded-full" />
-      ))}
     </div>
   );
 }
 
-function Empty({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
+function Empty({ legend, text }: { legend: string; text: string }) {
   return (
-    <div className="flex flex-col items-center rounded-[var(--radius-card)] border border-dashed border-line-strong px-6 py-10 text-center">
-      <span className="grid size-12 place-items-center rounded-2xl bg-surface-2 text-muted">{icon}</span>
-      <p className="mt-4 font-semibold">{title}</p>
-      <p className="mt-1 max-w-xs text-sm text-muted">{text}</p>
+    <div className="py-6">
+      <p className="readout text-[13px] font-medium tracking-[0.04em] text-ink uppercase">{legend}</p>
+      <p className="mt-1.5 max-w-sm text-[13px] text-ink-2">{text}</p>
     </div>
   );
 }
@@ -116,64 +110,53 @@ function Dashboard() {
       onDragCancel={() => setDragId(null)}
       accessibility={{
         screenReaderInstructions: {
-          draggable: "Use the Play on button on a stream card to pick one or more devices.",
+          draggable: "Use the Route button on a source to pick one or more outputs.",
         },
       }}
     >
       {stale && (
-        <div className="safe-x border-b border-line bg-surface-2/70" role="status">
-          <p className="mx-auto flex max-w-6xl items-center gap-2 py-2 text-sm text-muted">
-            <OfflineIcon size={16} className="shrink-0 text-warn" />
-            Lost the connection to your computer. Reconnecting…
+        <div className="safe-x border-b border-rule bg-well" role="status">
+          <p className="mx-auto flex max-w-[1120px] items-center gap-2.5 py-2.5 text-[13px] text-ink">
+            <span className="led led-red led-blink" aria-hidden="true" />
+            <span className="readout tracking-[0.04em] uppercase">Link lost</span>
+            <span className="text-ink-2">Reconnecting to your computer…</span>
           </p>
         </div>
       )}
 
       <main
-        className={`safe-x mx-auto grid max-w-6xl gap-x-8 gap-y-10 pt-6 pb-[calc(3rem+env(safe-area-inset-bottom))] transition-opacity lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:pt-8 ${
+        className={`safe-x mx-auto grid max-w-[1120px] gap-y-8 pt-4 pb-[calc(3rem+env(safe-area-inset-bottom))] transition-opacity lg:grid-cols-2 lg:pt-6 ${
           stale ? "opacity-60" : ""
         }`}
         aria-busy={!hasSnapshot}
       >
-        <section aria-labelledby="playing-title" className="min-w-0">
-          <SectionTitle id="playing-title" title="Playing" count={streams.length} hint="Drag onto a device to play only there" />
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+        <section aria-labelledby="sources-title" className="min-w-0 lg:border-r lg:border-rule lg:pr-8">
+          <SectionTitle id="sources-title" title="Sources" hint="Drag onto an output to play only there" />
+          <div className="divide-y divide-rule">
             {!hasSnapshot ? (
               <>
-                <Skeleton lines={2} />
-                <Skeleton lines={2} />
+                <Placeholder />
+                <Placeholder />
               </>
             ) : streams.length === 0 ? (
-              <div className="sm:col-span-2 lg:col-span-1">
-                <Empty
-                  icon={<MusicIcon size={22} />}
-                  title="Nothing is playing"
-                  text="Start music, a video or a game on your computer and it shows up here."
-                />
-              </div>
+              <Empty legend="No sources" text="Play music, a video or a game on this computer and it shows up here." />
             ) : (
               streams.map((s) => <StreamCard key={s.id} stream={s} />)
             )}
           </div>
         </section>
 
-        <div className="flex min-w-0 flex-col gap-10">
-          <section id="devices" aria-labelledby="devices-title" className="scroll-mt-24">
-            <SectionTitle id="devices-title" title="Devices" count={devices.filter((d) => d.connected).length} />
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+        <div className="flex min-w-0 flex-col gap-8 lg:pl-8">
+          <section id="devices" aria-labelledby="outputs-title" className="scroll-mt-24">
+            <SectionTitle id="outputs-title" title="Outputs" />
+            <div className="divide-y divide-rule">
               {!hasSnapshot ? (
                 <>
-                  <Skeleton lines={1} />
-                  <Skeleton lines={1} />
+                  <Placeholder />
+                  <Placeholder />
                 </>
               ) : devices.length === 0 ? (
-                <div className="sm:col-span-2 lg:col-span-1">
-                  <Empty
-                    icon={<SpeakerIcon size={22} />}
-                    title="No output devices"
-                    text="Connect headphones or a speaker to your computer and it appears here."
-                  />
-                </div>
+                <Empty legend="No outputs" text="Connect headphones or a speaker to this computer and it appears here." />
               ) : (
                 devices.map((d) => <DeviceCard key={d.id} device={d} dragging={dragId !== null} />)
               )}

@@ -13,6 +13,7 @@ Boom Box is an open-source (Apache 2.0) cross-platform app that routes each app'
 - Keep the reference doc's Open questions list current: tick a question when it is decided and record the decision.
 - Every commit carries a DCO `Signed-off-by:` line.
 - New files get the Apache 2.0 license; never add closed-source code (relay, pro add-ons, hardware firmware) to this repo.
+- UI work follows `docs/DESIGN.md` (hi-fi hardware look). No glows, gradients, pills, blurred backdrops or shadow cards.
 
 ## Stack at a glance
 

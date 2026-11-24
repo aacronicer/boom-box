@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, test } from "bun:test";
 
-import { formatSeconds, kindLabel, latencyLabel } from "./format";
+import { deviceMeta, formatSeconds, kindLabel, latencyLabel, latencyReadout } from "./format";
 
 describe("kindLabel", () => {
   test("known kinds", () => {
@@ -54,5 +54,32 @@ describe("latencyLabel", () => {
     expect(latencyLabel(500)).toBe("~0.5 s behind");
     expect(latencyLabel(1800)).toBe("~2 s behind");
     expect(latencyLabel(Number.NaN)).toBeNull();
+  });
+});
+
+describe("deviceMeta", () => {
+  const dev = (kind: string, latency_ms: number | null, connected = true) => ({ kind, latency_ms, connected });
+  test("reads like a faceplate", () => {
+    expect(deviceMeta(dev("bluetooth", 145.2), "hci0")).toBe("BT · HCI0 · 145 MS");
+    expect(deviceMeta(dev("wired", 21), null)).toBe("WIRED · 21 MS");
+    expect(deviceMeta(dev("network", 1800), null)).toBe("WI-FI · ~2 S");
+    expect(deviceMeta(dev("usb", null), null)).toBe("USB");
+  });
+  test("offline devices say so and drop the stale delay", () => {
+    expect(deviceMeta(dev("network", 1800, false), null)).toBe("OFFLINE · WI-FI");
+  });
+  test("unknown kinds from a newer core read as SPEAKER", () => {
+    expect(deviceMeta(dev("satellite", null), null)).toBe("SPEAKER");
+  });
+});
+
+describe("latencyReadout", () => {
+  test("ms below a second, seconds above", () => {
+    expect(latencyReadout(null)).toBeNull();
+    expect(latencyReadout(Number.NaN)).toBeNull();
+    expect(latencyReadout(-5)).toBeNull();
+    expect(latencyReadout(0)).toBe("0 ms");
+    expect(latencyReadout(999)).toBe("999 ms");
+    expect(latencyReadout(1300)).toBe("~1.5 s");
   });
 });

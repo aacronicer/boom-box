@@ -4,6 +4,11 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { throttle } from "../lib/throttle";
 import { VolumeIcon } from "./Icons";
 
+/** The 3-digit readout, e.g. 79 -> "079". */
+export function readout(level: number): string {
+  return String(Math.round(Math.min(100, Math.max(0, level)))).padStart(3, "0");
+}
+
 /** How long after the last touch the slider keeps its own value over the core's. */
 const HOLD_MS = 700;
 const SEND_EVERY_MS = 60;
@@ -18,7 +23,7 @@ interface Props {
 }
 
 /**
- * Optimistic volume slider: moves instantly, sends at most every 60 ms, and
+ * Level meter with a fader cap. Optimistic: moves instantly, sends at most every 60 ms, and
  * ignores the core's echoes while the user is still dragging.
  */
 export function VolumeSlider({ value, muted, disabled, label, onChange }: Props) {
@@ -56,8 +61,8 @@ export function VolumeSlider({ value, muted, disabled, label, onChange }: Props)
   const shown = disabled ? value : local;
 
   return (
-    <div className="flex items-center gap-3">
-      <VolumeIcon muted={muted || shown === 0} size={18} className={muted ? "text-faint" : "text-muted"} />
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <VolumeIcon muted={muted || shown === 0} size={18} className="shrink-0 text-ink-2" />
       <input
         type="range"
         min={0}
@@ -66,8 +71,8 @@ export function VolumeSlider({ value, muted, disabled, label, onChange }: Props)
         value={shown}
         disabled={disabled}
         aria-label={label}
-        aria-valuetext={muted ? `${shown}%, muted` : `${shown}%`}
-        className={`vol ${muted ? "is-muted" : ""}`}
+        aria-valuetext={muted ? `${shown} percent, muted` : `${shown} percent`}
+        className={`meter ${muted ? "is-muted" : ""}`}
         style={{ "--pct": `${shown}%` } as CSSProperties}
         onChange={(e) => {
           const level = Number(e.currentTarget.value);
@@ -80,7 +85,9 @@ export function VolumeSlider({ value, muted, disabled, label, onChange }: Props)
           send.flush();
         }}
       />
-      <span className="w-9 shrink-0 text-right text-sm tabular-nums text-muted">{shown}</span>
+      <span className="readout w-[3ch] shrink-0 text-right text-[13px] text-ink-2" aria-hidden="true">
+        {readout(shown)}
+      </span>
     </div>
   );
 }

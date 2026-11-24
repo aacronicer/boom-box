@@ -20,21 +20,21 @@ import {
   toggleOne,
 } from "../lib/routing";
 import { useApp } from "../store";
-import { CheckIcon, CloseIcon, DeviceKindIcon, ResetIcon, SpeakersIcon, WarningIcon } from "./Icons";
+import { CheckIcon, CloseIcon, DeviceKindIcon, ResetIcon, SpeakersIcon } from "./Icons";
 import { Sheet } from "./Sheet";
 
-/** The custom box drawn next to a visually hidden native checkbox. */
-function Box({ state }: { state: AllState }) {
+/** The square lamp key drawn next to a visually hidden native checkbox. */
+function Key({ state }: { state: AllState }) {
   const on = state !== "none";
   return (
     <span
       aria-hidden="true"
-      className={`grid size-6 shrink-0 place-items-center rounded-lg border-2 transition ${
-        on ? "border-accent bg-accent text-accent-ink" : "border-line-strong bg-transparent"
+      className={`grid size-5 shrink-0 place-items-center rounded-[2px] border transition-colors ${
+        on ? "border-amber bg-amber text-amber-ink" : "border-rule-strong bg-well"
       }`}
     >
-      {state === "all" && <CheckIcon size={15} strokeWidth={3} />}
-      {state === "some" && <span className="h-0.5 w-2.5 rounded-full bg-current" />}
+      {state === "all" && <CheckIcon size={13} strokeWidth={3} />}
+      {state === "some" && <span className="h-0.5 w-2.5 bg-current" />}
     </span>
   );
 }
@@ -58,7 +58,7 @@ function Row({ label, detail, icon, state, dim = false, onToggle, inputRef }: Ro
   }, [state]);
 
   return (
-    <label className="relative flex min-h-16 cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 transition select-none hover:bg-surface-2 active:bg-surface-3 has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-accent">
+    <label className="relative flex min-h-14 cursor-pointer items-center gap-3 px-5 py-2 transition-colors select-none hover:bg-panel active:bg-well has-[input:focus-visible]:outline-2 has-[input:focus-visible]:-outline-offset-2 has-[input:focus-visible]:outline-amber">
       <input
         ref={(el) => {
           localRef.current = el;
@@ -72,24 +72,19 @@ function Row({ label, detail, icon, state, dim = false, onToggle, inputRef }: Ro
         aria-labelledby={labelId}
         aria-describedby={detailId}
       />
-      <span
-        className={`grid size-11 shrink-0 place-items-center rounded-2xl ring-1 ring-line ${
-          dim ? "bg-surface-2 text-faint" : "bg-accent-soft text-accent"
-        }`}
-        aria-hidden="true"
-      >
+      <Key state={state} />
+      <span className="grid size-6 shrink-0 place-items-center text-ink-2" aria-hidden="true">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
         {/* Two lines, not one: similar names ("… (HDMI 2)", "… (HDMI 3)") must stay tellable apart on a phone. */}
-        <span id={labelId} className={`line-clamp-2 font-semibold leading-snug break-words ${dim ? "text-muted" : ""}`} title={label}>
+        <span id={labelId} className={`line-clamp-2 text-[15px] leading-snug font-semibold break-words ${dim ? "text-ink-2" : ""}`} title={label}>
           {label}
         </span>
-        <span id={detailId} className={`block truncate text-xs ${dim ? "text-faint" : "text-muted"}`}>
+        <span id={detailId} className="readout mt-0.5 block truncate text-[11px] text-ink-2 uppercase">
           {detail}
         </span>
       </span>
-      <Box state={state} />
     </label>
   );
 }
@@ -146,31 +141,28 @@ function PickerSheet({ stream }: { stream: Stream }) {
       returnFocus={() => document.querySelector<HTMLElement>(`[data-picker-for="${CSS.escape(stream.id)}"]`)}
       className="flex max-h-[92dvh] max-w-md flex-col sm:max-h-[min(42rem,calc(100dvh-3rem))]"
     >
-      <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
-      <div className="flex shrink-0 items-start gap-3 px-6 pt-4 pb-3 sm:pt-6">
-        <div className="min-w-0 flex-1">
-          <h2 id="picker-title" className="truncate text-xl font-bold tracking-tight">
+      <div className="flex shrink-0 items-start gap-3 border-b border-rule py-3 pr-3 pl-5">
+        <div className="min-w-0 flex-1 pt-1">
+          <p className="legend text-[12px] text-ink-2" aria-hidden="true">
+            Route
+          </p>
+          <h2 id="picker-title" className="mt-1.5 truncate text-[17px] leading-tight font-semibold">
             Play {name} on…
           </h2>
-          <p id="picker-desc" className="mt-1 text-sm text-muted">
+          <p id="picker-desc" className="mt-1 text-[13px] text-ink-2">
             Pick one or more. Boom Box remembers this for {name}.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={close}
-          className="-mt-2 -mr-2 grid size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-text"
-          aria-label="Close"
-        >
+        <button type="button" onClick={close} className="btn btn-icon btn-quiet" aria-label="Close">
           <CloseIcon size={18} />
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {list.length === 0 ? (
-          <p className="px-3 py-6 text-center text-sm text-muted">No output devices yet.</p>
+          <p className="px-5 py-6 text-[13px] text-ink-2">No outputs yet.</p>
         ) : (
-          <fieldset className="flex min-w-0 flex-col gap-0.5">
+          <fieldset className="flex min-w-0 flex-col divide-y divide-rule">
             <legend className="sr-only">Devices for {name}</legend>
             {connected.length >= 2 && (
               <>
@@ -178,11 +170,10 @@ function PickerSheet({ stream }: { stream: Stream }) {
                   inputRef={firstRef}
                   label="All devices"
                   detail={`All ${connected.length} connected, in sync`}
-                  icon={<SpeakersIcon size={20} />}
+                  icon={<SpeakersIcon size={18} />}
                   state={allConnectedState(selected, list)}
                   onToggle={() => setSelected((s) => toggleAllConnected(s, list))}
                 />
-                <div className="mx-3 my-1 border-t border-line" aria-hidden="true" />
               </>
             )}
             {list.map((d, i) => (
@@ -191,7 +182,7 @@ function PickerSheet({ stream }: { stream: Stream }) {
                 inputRef={i === 0 && connected.length < 2 ? firstRef : undefined}
                 label={d.name}
                 detail={deviceDetail(d, stream.device_ids.includes(d.id), showAdapter)}
-                icon={<DeviceKindIcon kind={d.kind} size={20} />}
+                icon={<DeviceKindIcon kind={d.kind} size={18} />}
                 state={selected.has(d.id) ? "all" : "none"}
                 dim={!d.connected}
                 onToggle={() => setSelected((s) => toggleOne(s, d.id))}
@@ -201,14 +192,14 @@ function PickerSheet({ stream }: { stream: Stream }) {
         )}
       </div>
 
-      <div className="shrink-0 border-t border-line px-6 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-5">
+      <div className="shrink-0 border-t border-rule px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4">
         {/* One polite live region: hints and warnings are read out as picks change. */}
         <div aria-live="polite" className="flex flex-col gap-1.5">
           {warnings.length > 0 && (
             <ul className="flex flex-col gap-1.5" aria-label="Heads-up">
               {warnings.map((w) => (
-                <li key={w.key} className="flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted ring-1 ring-line">
-                  <WarningIcon size={14} className="mt-px shrink-0 text-warn" />
+                <li key={w.key} className="flex items-start gap-2.5 border-l-2 border-amber bg-well px-3 py-2 text-[13px] leading-snug">
+                  <span className="led led-amber mt-[5px]" aria-hidden="true" />
                   <span className="min-w-0 break-words">{w.text}</span>
                 </li>
               ))}
@@ -216,7 +207,7 @@ function PickerSheet({ stream }: { stream: Stream }) {
           )}
           {/* With warnings showing, the general hint gives way so the list keeps its room on a phone. */}
           {warnings.length === 0 && (
-            <p className="min-h-5 text-center text-xs text-muted">
+            <p className="min-h-5 text-[13px] text-ink-2">
               {count >= 2
                 ? "Plays on all of them at once, kept in sync. Bluetooth adds a short delay."
                 : offlineChosen > 0
@@ -229,26 +220,18 @@ function PickerSheet({ stream }: { stream: Stream }) {
           type="button"
           onClick={play}
           disabled={count === 0}
-          className="mt-2 h-12 w-full rounded-full bg-accent font-semibold text-accent-ink transition hover:bg-accent-strong active:scale-[0.98] disabled:bg-surface-3 disabled:text-faint disabled:active:scale-100"
+          className="btn btn-primary mt-2 h-12 w-full text-[15px]"
         >
           {primaryLabel(count)}
         </button>
         <div className="mt-2 flex items-center gap-2">
           {route && (
-            <button
-              type="button"
-              onClick={reset}
-              className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold text-muted transition hover:bg-surface-2 hover:text-text active:scale-95"
-            >
+            <button type="button" onClick={reset} className="btn btn-quiet -ml-3.5">
               <ResetIcon size={16} />
               Reset to default
             </button>
           )}
-          <button
-            type="button"
-            onClick={close}
-            className="ml-auto h-11 rounded-full px-5 text-sm font-semibold text-muted transition hover:bg-surface-2 hover:text-text active:scale-95"
-          >
+          <button type="button" onClick={close} className="btn btn-quiet -mr-3.5 ml-auto">
             Cancel
           </button>
         </div>
