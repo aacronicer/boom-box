@@ -124,7 +124,7 @@ function Dashboard() {
       }}
     >
       <UpdateBanner />
-      <BoomboxShell live={live} top={<Header />}>
+      <BoomboxShell top={<Header />}>
         <main className={`flex min-w-0 flex-col gap-5 transition-opacity ${stale ? "opacity-60" : ""}`} aria-busy={!hasSnapshot}>
           {stale && (
             <p className="vfd-glass flex items-center gap-2.5 px-3 py-2.5 text-[13px]" role="status">

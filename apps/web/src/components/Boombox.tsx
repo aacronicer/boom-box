@@ -22,14 +22,14 @@ export function Handle() {
  * A round driver: chrome ring, rubber surround, ribbed cone and dust cap
  * (a woofer), or a small dome (a tweeter).
  */
-function Driver({ size, live, tweeter = false }: { size: string; live: boolean; tweeter?: boolean }) {
+function Driver({ size, tweeter = false }: { size: string; tweeter?: boolean }) {
   return (
     <div className="chrome aspect-square shrink-0 rounded-full p-[5%] shadow-[0_6px_14px_rgba(0,0,0,0.55)]" style={{ width: size }}>
-      <div className={`relative h-full w-full overflow-hidden rounded-full bg-[#0b0b0d] shadow-[inset_0_4px_10px_rgba(0,0,0,0.95)] ${live ? "is-live" : ""}`}>
+      <div className="relative h-full w-full overflow-hidden rounded-full bg-[#0b0b0d] shadow-[inset_0_4px_10px_rgba(0,0,0,0.95)]">
         {tweeter ? (
           <div className="absolute inset-[18%] rounded-full bg-[radial-gradient(circle_at_40%_35%,#6b6b72,#26262b_45%,#121214_75%)] shadow-[0_0_0_3px_#050506]" />
         ) : (
-          <div className="woofer absolute inset-[7%] rounded-full bg-[radial-gradient(circle,#2e2e34_0_11%,#060607_12%_14%,#1d1d22_15%_30%,#16161a_31%_33%,#1b1b20_34%_52%,#141417_53%_55%,#19191d_56%_74%,#060607_75%_78%,#26262b_79%_90%,#0e0e10_91%)]">
+          <div className="absolute inset-[7%] rounded-full bg-[radial-gradient(circle,#2e2e34_0_11%,#060607_12%_14%,#1d1d22_15%_30%,#16161a_31%_33%,#1b1b20_34%_52%,#141417_53%_55%,#19191d_56%_74%,#060607_75%_78%,#26262b_79%_90%,#0e0e10_91%)]">
             <div className="absolute inset-[38%] rounded-full bg-[radial-gradient(circle_at_40%_35%,#55555c,#1c1c20_70%)] shadow-[0_2px_4px_rgba(0,0,0,0.8)]" />
           </div>
         )}
@@ -39,31 +39,31 @@ function Driver({ size, live, tweeter = false }: { size: string; live: boolean; 
 }
 
 /** One side's speaker: a tweeter over a big woofer, in a grille panel. */
-export function Speaker({ live }: { live: boolean }) {
+export function Speaker() {
   return (
     <div className="well grille flex flex-col items-center gap-[8%] px-[10%] py-[14%]" aria-hidden="true">
-      <Driver size="38%" live={false} tweeter />
-      <Driver size="100%" live={live} />
+      <Driver size="38%" tweeter />
+      <Driver size="100%" />
     </div>
   );
 }
 
 /** On narrow screens the speakers become grille strips above and below the console. */
-export function GrilleStrip({ live }: { live: boolean }) {
+export function GrilleStrip() {
   return (
     <div className="well grille relative flex h-14 items-center justify-between overflow-hidden px-3 sm:h-16" aria-hidden="true">
-      <Driver size="2.75rem" live={live} />
+      <Driver size="2.75rem" />
       <div className="mx-3 h-px flex-1 bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.08),transparent)]" />
-      <Driver size="2.75rem" live={live} />
+      <Driver size="2.75rem" />
     </div>
   );
 }
 
 /** An analogue VU meter. Decorative: the needle sways while something plays. */
-function VuMeter({ label, live, right }: { label: string; live: boolean; right?: boolean }) {
+function VuMeter({ label }: { label: string }) {
   const ticks = [-48, -36, -24, -12, 0, 12, 24, 36, 48];
   return (
-    <svg viewBox="0 0 120 64" className={`h-auto w-full ${live ? "is-live" : ""}`} role="presentation">
+    <svg viewBox="0 0 120 64" className="block h-auto w-full" role="presentation">
       <defs>
         <linearGradient id={`vu-face-${label}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#fbecc4" />
@@ -95,10 +95,6 @@ function VuMeter({ label, live, right }: { label: string; live: boolean; right?:
       <text x="8" y="58" fontSize="7" fill="#3a2f1c" fontFamily="Barlow Condensed, sans-serif">
         {label}
       </text>
-      <g className={`needle ${right ? "needle-r" : ""}`} style={{ transformOrigin: "60px 60px", transformBox: "view-box" }}>
-        <line x1="60" y1="60" x2="60" y2="14" stroke="#d2321a" strokeWidth="1.6" strokeLinecap="round" />
-      </g>
-      <circle cx="60" cy="60" r="4" fill="#1a1a1a" />
     </svg>
   );
 }
@@ -108,7 +104,12 @@ export function VuMeters({ live }: { live: boolean }) {
     <div className="mx-auto grid w-full max-w-[560px] grid-cols-2 gap-3" aria-hidden="true">
       {(["L", "R"] as const).map((l) => (
         <div key={l} className="vfd-glass p-1.5">
-          <VuMeter label={l} live={live} right={l === "R"} />
+          <div className={`relative ${live ? "is-live" : ""}`}>
+            <VuMeter label={l} />
+            {/* The needle is an HTML box so it animates on the compositor. Pivot at (60, 60) of 120 × 64. */}
+            <div className={`needle absolute bottom-[6.25%] left-[calc(50%-1px)] h-[72%] w-[2px] rounded-full bg-[#d2321a] ${l === "R" ? "needle-r" : ""}`} />
+            <div className="absolute bottom-[6.25%] left-1/2 size-[6.5%] -translate-x-1/2 translate-y-1/2 rounded-full bg-[#1a1a1a]" style={{ aspectRatio: "1" }} />
+          </div>
         </div>
       ))}
     </div>
@@ -146,11 +147,9 @@ export function Dial({ tuned, children }: { tuned: boolean; children: ReactNode 
           ))}
         </div>
         <div className="dial-ticks absolute inset-x-0 bottom-0 h-1.5" />
-        <div
-          className={`absolute -top-1 bottom-[-14px] w-[2px] bg-accent shadow-[0_0_6px_var(--accent)] transition-[left] duration-700 ${
-            tuned ? "left-[61%]" : "animate-[sweep_3s_ease-in-out_infinite_alternate]"
-          }`}
-        />
+        <div className={`dial-pointer ${tuned ? "" : "is-searching"}`}>
+          <div className="h-full w-[2px] bg-accent shadow-[0_0_6px_var(--accent)]" />
+        </div>
       </div>
       <div className="relative mt-1.5 flex min-w-0 items-center gap-2">{children}</div>
     </div>
@@ -189,7 +188,7 @@ export function Panel({
  * Handle, case and speakers around the console. On wide screens the speakers
  * stand left and right; on narrow ones they become grille strips.
  */
-export function BoomboxShell({ live, top, children }: { live: boolean; top: ReactNode; children: ReactNode }) {
+export function BoomboxShell({ top, children }: { top: ReactNode; children: ReactNode }) {
   return (
     <div className="safe-x mx-auto max-w-[1280px] pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
       <Handle />
@@ -198,21 +197,21 @@ export function BoomboxShell({ live, top, children }: { live: boolean; top: Reac
         <div className="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-[minmax(150px,0.8fr)_minmax(0,3fr)_minmax(150px,0.8fr)] lg:gap-6">
           <div className="hidden lg:block">
             <div className="sticky top-6">
-              <Speaker live={live} />
+              <Speaker />
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-5">
             <div className="lg:hidden">
-              <GrilleStrip live={live} />
+              <GrilleStrip />
             </div>
             {children}
             <div className="lg:hidden">
-              <GrilleStrip live={live} />
+              <GrilleStrip />
             </div>
           </div>
           <div className="hidden lg:block">
             <div className="sticky top-6">
-              <Speaker live={live} />
+              <Speaker />
             </div>
           </div>
         </div>

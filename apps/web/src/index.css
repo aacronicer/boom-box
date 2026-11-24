@@ -77,7 +77,8 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background: radial-gradient(120% 80% at 50% 0%, var(--body-lo), var(--room) 70%) fixed, var(--room);
+    /* Not `fixed`: a fixed background repaints the whole page on every scroll in WebKitGTK. */
+    background: radial-gradient(120% 80% at 50% 0%, var(--body-lo), var(--room) 70%) no-repeat, var(--room);
     color: var(--ink);
     font-family: var(--font-sans);
     font-size: 15px;
@@ -391,8 +392,15 @@
 
   /* ---- decoration ---- */
 
+  /*
+   * Moving decoration is plain HTML boxes animated with `transform` only, each
+   * on its own layer (`will-change`), so the compositor moves them without
+   * repainting the case around them. Animating SVG children, `left`, or big
+   * gradients forces full repaints, which WebKitGTK does on the CPU.
+   */
   .reel {
     transform-origin: 50% 50%;
+    will-change: transform;
   }
   .is-playing .reel {
     animation: spin 2.2s linear infinite;
@@ -404,6 +412,7 @@
   .needle {
     transform-origin: 50% 100%;
     transform: rotate(-48deg);
+    will-change: transform;
     transition: transform 600ms cubic-bezier(0.3, 1.6, 0.5, 1);
   }
   .is-live .needle {
@@ -414,11 +423,20 @@
     animation-delay: -0.4s;
   }
 
-  .woofer {
-    transition: transform 300ms ease;
+  /* Full-width transparent carrier with the line at its left edge, so a
+     percentage translate moves the line across the scale at any width. */
+  .dial-pointer {
+    position: absolute;
+    top: -4px;
+    bottom: -14px;
+    left: 6%;
+    width: 100%;
+    pointer-events: none;
+    will-change: transform;
+    transform: translateX(55%);
   }
-  .is-live .woofer {
-    animation: breathe 0.9s ease-in-out infinite alternate;
+  .dial-pointer.is-searching {
+    animation: sweep 3s ease-in-out infinite alternate;
   }
 
   /* A removable console module: the dialogs. */
@@ -455,10 +473,10 @@
 /* The dial pointer searching for a station while (re)connecting. */
 @keyframes sweep {
   from {
-    left: 6%;
+    transform: translateX(0);
   }
   to {
-    left: 94%;
+    transform: translateX(88%);
   }
 }
 
@@ -493,15 +511,6 @@
   }
 }
 
-@keyframes breathe {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(1.025);
-  }
-}
-
 @keyframes slide-up {
   from {
     transform: translateY(14px);
@@ -527,6 +536,31 @@
 }
 .animate-fade {
   animation: fade 140ms ease-out both;
+}
+
+/*
+ * Decoration stands still while a fader is being dragged (so the drag gets
+ * every frame) and while the window is hidden (no work in the tray).
+ */
+html.decor-paused *,
+html.decor-paused *::before,
+html.decor-paused *::after {
+  animation-play-state: paused !important;
+}
+
+/*
+ * FX off (the default): nothing loops. Needles settle at a steady "playing"
+ * position; reels turn only briefly after a tape starts (.is-kick).
+ */
+html.decor-still .is-live .needle {
+  animation: none;
+  transform: rotate(-6deg);
+}
+html.decor-still .is-live .needle-r {
+  transform: rotate(4deg);
+}
+html.decor-still .is-playing:not(.is-kick) .reel {
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

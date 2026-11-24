@@ -26,7 +26,7 @@ export function NotPaired() {
   );
 
   return (
-    <BoomboxShell live={false} top={top}>
+    <BoomboxShell top={top}>
       <main className="mx-auto w-full max-w-lg">
         <Panel id="pair-steps" title={working ? "Pairing" : "Not paired"} note="Phone remote">
           <div className="py-5">

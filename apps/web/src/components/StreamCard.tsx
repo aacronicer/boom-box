@@ -4,7 +4,7 @@
 
 import type { Device, MediaAction, Stream } from "@boombox/protocol";
 import { useDraggable } from "@dnd-kit/core";
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 
 import { command } from "../lib/client";
 import { initials, safeArtwork, streamSubtitle, streamTitle } from "../lib/format";
@@ -46,28 +46,47 @@ export function Artwork({ stream, size = 44 }: { stream: Stream; size?: number }
   );
 }
 
-/** A tape reel: a hub with spokes and a pack of tape around it. */
+/**
+ * A tape reel: a static pack of tape with a hub on top. The hub is its own
+ * HTML layer, so turning it doesn't repaint the cassette.
+ */
 function Reel({ pack, second }: { pack: number; second?: boolean }) {
   return (
-    <svg viewBox="0 0 40 40" className="h-full w-auto" aria-hidden="true">
-      <circle cx="20" cy="20" r={pack} fill="#6b4a33" />
-      <circle cx="20" cy="20" r={pack} fill="none" stroke="#000" strokeOpacity=".35" />
-      <g className={`reel ${second ? "reel-b" : ""}`} style={{ transformOrigin: "20px 20px", transformBox: "view-box" }}>
-        <circle cx="20" cy="20" r="8.5" fill="#e6e1d6" />
-        {[0, 60, 120].map((a) => (
-          <rect key={a} x="19" y="12.5" width="2" height="15" fill="#1a1a1a" transform={`rotate(${a} 20 20)`} />
-        ))}
-        <circle cx="20" cy="20" r="3.4" fill="#e6e1d6" />
-        <circle cx="20" cy="20" r="1.6" fill="#1a1a1a" />
-      </g>
-    </svg>
+    <div className="relative aspect-square h-full" aria-hidden="true">
+      <svg viewBox="0 0 40 40" className="absolute inset-0 size-full">
+        <circle cx="20" cy="20" r={pack} fill="#6b4a33" />
+        <circle cx="20" cy="20" r={pack} fill="none" stroke="#000" strokeOpacity=".35" />
+      </svg>
+      <div className={`reel absolute inset-0 ${second ? "reel-b" : ""}`}>
+        <svg viewBox="0 0 40 40" className="size-full">
+          <circle cx="20" cy="20" r="8.5" fill="#e6e1d6" />
+          {[0, 60, 120].map((a) => (
+            <rect key={a} x="19" y="12.5" width="2" height="15" fill="#1a1a1a" transform={`rotate(${a} 20 20)`} />
+          ))}
+          <circle cx="20" cy="20" r="3.4" fill="#e6e1d6" />
+          <circle cx="20" cy="20" r="1.6" fill="#1a1a1a" />
+        </svg>
+      </div>
+    </div>
   );
 }
 
+/** How long the reels turn after a tape starts or changes track (FX off). */
+const KICK_MS = 3500;
+
 /** The cassette itself: shell, paper label, reel window. */
 function Cassette({ stream, track, playing }: { stream: Stream; track: string; playing: boolean }) {
+  // A short spin when playback starts or the track changes; FX keeps it going.
+  const [kick, setKick] = useState(false);
+  useEffect(() => {
+    if (!playing) return;
+    setKick(true);
+    const t = setTimeout(() => setKick(false), KICK_MS);
+    return () => clearTimeout(t);
+  }, [playing, track]);
+
   return (
-    <div className={`relative rounded-[10px] border border-black bg-[linear-gradient(180deg,#2c2c31,#19191c)] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_3px_8px_rgba(0,0,0,0.5)] ${playing ? "is-playing" : ""}`}>
+    <div className={`relative rounded-[10px] border border-black bg-[linear-gradient(180deg,#2c2c31,#19191c)] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_3px_8px_rgba(0,0,0,0.5)] ${playing ? "is-playing" : ""} ${kick ? "is-kick" : ""}`}>
       {/* screws */}
       {["top-1 left-1", "top-1 right-1", "bottom-1 left-1", "bottom-1 right-1"].map((p) => (
         <span key={p} className={`absolute ${p} size-1.5 rounded-full bg-[#55555c] shadow-[inset_0_0_0_1px_#000]`} aria-hidden="true" />

@@ -13,6 +13,7 @@ import "@fontsource/permanent-marker/latin-400.css";
 import { App } from "./App";
 import "./index.css";
 import { boot } from "./lib/client";
+import { installDecorPause } from "./lib/decor";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");
@@ -23,4 +24,5 @@ createRoot(root).render(
   </StrictMode>,
 );
 
+installDecorPause();
 void boot();

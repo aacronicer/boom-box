@@ -53,8 +53,8 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 
 - **Handle:** chrome bar with two mounts above the body. Decorative.
 - **Radio band (top of the body):** badge on the left; the **dial window** in the middle — a glass strip with an FM scale (88–108) and a red pointer, showing the server name and status (`ON AIR` lamp when connected, blinking when reconnecting); the **PAIR PHONE** piano key on the right.
-- **Speakers:** two round perforated grilles with a woofer cone and a small tweeter, left and right of the console on wide screens (≥ 1024 px). They breathe very gently while something plays (off with reduced motion). On narrower screens they become grille strips above and below the console.
-- **VU meters:** two analogue needle meters (L/R) at the top of the console. Decorative: the needles sway while any app plays and rest at zero otherwise. They never carry information that isn't elsewhere.
+- **Speakers:** two round perforated grilles with a woofer cone and a small tweeter, left and right of the console on wide screens (≥ 1024 px). On narrower screens they become grille strips above and below the console.
+- **VU meters:** two analogue needle meters (L/R) at the top of the console. Decorative: the needles stand up while any app plays and rest at zero otherwise (they dance with FX on). They never carry information that isn't elsewhere.
 - **Tape deck (sources):** each playing app is a **cassette** in a deck window: shell, hand-written label (app name) with the track line printed below, two reels that turn while it plays, a tape window. Under it: piano keys (◀◀ ▶/❚❚ ▶▶), a slide **fader** for its volume with a VFD readout, the speakers it plays on as small lamp tags, and a `ROUTE` key.
 - **Speaker selector (outputs):** each connected device is a row with a mini grille badge (kind icon in the middle), name, VFD readout (`BT · 145 MS · DEFAULT`), its own fader, and a latching `FALLBACK` key with a lamp.
 - **Memory (saved routes):** preset rows, `Spotify → Speakers + Boult`, with a `CLEAR` key.
@@ -72,7 +72,14 @@ Panels slide up from the bottom on phones and open centred on desktop, styled as
 
 ## Motion
 
-Reels turn (~2 s per turn) only while that app plays; VU needles sway only while something plays; speakers breathe slowly. Everything stops under `prefers-reduced-motion`.
+The desktop window runs in WebKitGTK, which on many Linux machines composites on the CPU: any continuous 60 fps animation there costs a full core (measured 107% on the dev laptop) and makes faders stutter. So motion is **event-driven by default**:
+
+- VU needles swing up when something starts playing and settle at a steady "playing" position; they fall back when everything stops.
+- A cassette's reels turn for ~3.5 s when it starts playing or changes track, then rest.
+- The dial pointer sweeps only while (re)connecting.
+- The **FX** key (radio band, remembered per device) turns on continuous animation: reels keep turning, needles keep dancing. Its tooltip says it uses more CPU.
+- Decoration always pauses while a fader is being dragged and while the window is hidden; everything stops under `prefers-reduced-motion`.
+- Moving parts are HTML boxes animated with `transform` on their own layers; never animate SVG children, layout properties or large gradients.
 
 ## Accessibility
 
