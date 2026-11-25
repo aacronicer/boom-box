@@ -15,6 +15,7 @@
 //!   `index.html` (so `GET /pair?code=…` opens the app), or a short "UI not
 //!   built" page when there is none.
 
+mod approval;
 mod auth;
 mod http;
 mod mdns;
@@ -66,6 +67,7 @@ pub(crate) struct Inner {
     pub(crate) store: Arc<Store>,
     pub(crate) config: ApiConfig,
     pairing: Mutex<PairingCodes>,
+    pub(crate) pair_requests: Mutex<approval::PairRequests>,
     local_token: Mutex<()>,
     /// Port of the last successful [`ApiServer::bind`], 0 before that.
     bound_port: AtomicU16,
@@ -90,6 +92,7 @@ impl ApiServer {
                 store,
                 config,
                 pairing: Mutex::new(PairingCodes::new(auth::PAIRING_TTL)),
+                pair_requests: Mutex::new(approval::PairRequests::default()),
                 local_token: Mutex::new(()),
                 bound_port: AtomicU16::new(0),
                 firewall: OnceLock::new(),
@@ -135,6 +138,42 @@ impl ApiServer {
             s
         });
         (true, status)
+    }
+
+    pub(crate) fn pair_requests(&self) -> MutexGuard<'_, approval::PairRequests> {
+        self.inner.pair_requests.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Registers a new paired client and returns its token.
+    pub(crate) async fn add_client(&self, name: &str) -> Result<String> {
+        let token = auth::new_token()?;
+        let store = self.inner.store.clone();
+        let (hash, name) = (auth::hash_secret(&token), name.to_owned());
+        tokio::task::spawn_blocking(move || store.add_client(&hash, &name)).await??;
+        Ok(token)
+    }
+
+    /// Answers a pairing request: approving mints the phone's token.
+    pub(crate) async fn answer_pair_request(&self, id: &str, allow: bool) -> Result<(), String> {
+        let name = self.pair_requests().waiting_name(id).map_err(|e| e.to_string())?;
+        let token = if allow {
+            Some(self.add_client(&name).await.map_err(|e| {
+                warn!("saving a paired client failed: {e:#}");
+                "Couldn't save the pairing.".to_owned()
+            })?)
+        } else {
+            None
+        };
+        self.pair_requests().answer(id, token).map_err(|e| e.to_string())?;
+        use boombox_core::protocol::Event;
+        self.inner.engine.announce(Event::PairRequestClosed { id: id.to_owned() });
+        if allow {
+            info!(client = %name, "pairing request approved");
+            self.inner.engine.announce(Event::ClientPaired { name });
+        } else {
+            info!(client = %name, "pairing request refused");
+        }
+        Ok(())
     }
 
     /// Opens the firewall to phones on the local network (the OS asks the
@@ -192,10 +231,11 @@ impl ApiServer {
     /// else the primary LAN IPv4. Codes expire after 5 minutes and work once;
     /// at most 16 are outstanding (the oldest is dropped).
     pub fn create_pairing(&self, port: u16) -> Result<PairingInfo> {
-        let (code, ttl) = {
+        let (new, ttl) = {
             let mut codes = self.pairing_codes();
             (codes.create()?, codes.ttl())
         };
+        let (code, pin) = (new.code, new.pin);
         let config = &self.inner.config;
         let host = pairing::pairing_host(config.public_host.as_deref(), config.bind);
         let url = pairing::pairing_url(&host, port, &code);
@@ -203,6 +243,7 @@ impl ApiServer {
         Ok(PairingInfo {
             url,
             code,
+            pin,
             expires_in_secs: u32::try_from(ttl.as_secs()).unwrap_or(u32::MAX),
             qr_svg,
             qr_terminal,

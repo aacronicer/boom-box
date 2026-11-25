@@ -261,6 +261,7 @@ describe("applyEvent", () => {
         url: "http://10.0.0.2:47800/pair?code=x",
         expires_in_secs: 300,
         qr_svg: "<svg/>",
+        pin: "048213",
         on_network: true,
         firewall: { kind: "ufw", phones_allowed: null },
       },
@@ -270,6 +271,7 @@ describe("applyEvent", () => {
       status: "ready",
       url: "http://10.0.0.2:47800/pair?code=x",
       qrSvg: "<svg/>",
+      pin: "048213",
       expiresAt: 305_000,
       onNetwork: true,
       firewall: { kind: "ufw", phones_allowed: null },
@@ -280,17 +282,24 @@ describe("applyEvent", () => {
   test("a phone pairing shows in the open sheet, and the name survives the next code", () => {
     const ready = applyEvent(
       { ...base(), pairing: { status: "loading", requestedAt: 0 } },
-      { type: "pairing", url: "http://x/pair?code=1", expires_in_secs: 300, qr_svg: "<svg/>", on_network: true, firewall: null },
+      { type: "pairing", url: "http://x/pair?code=1", expires_in_secs: 300, qr_svg: "<svg/>", pin: "048213", on_network: true, firewall: null },
       0,
     );
     const paired = applyEvent(ready, { type: "client_paired", name: "iPhone · Safari" }, 1);
     expect(paired.pairing.status === "ready" && paired.pairing.paired).toBe("iPhone · Safari");
     const next = applyEvent(
       { ...paired, pairing: { status: "loading", requestedAt: 2, paired: "iPhone · Safari" } },
-      { type: "pairing", url: "http://x/pair?code=2", expires_in_secs: 300, qr_svg: "<svg/>", on_network: true, firewall: null },
+      { type: "pairing", url: "http://x/pair?code=2", expires_in_secs: 300, qr_svg: "<svg/>", pin: "048213", on_network: true, firewall: null },
       3,
     );
     expect(next.pairing.status === "ready" && next.pairing.paired).toBe("iPhone · Safari");
+  });
+
+  test("pairing requests come and go", () => {
+    let s = applyEvent(base(), { type: "pair_request", id: "r1", name: "iPhone · Home screen app", address: "192.168.1.20", expires_in_secs: 120 }, 1_000);
+    expect(s.pairRequests).toEqual([{ id: "r1", name: "iPhone · Home screen app", address: "192.168.1.20", expiresAt: 121_000 }]);
+    s = applyEvent(s, { type: "pair_request_closed", id: "r1" }, 2_000);
+    expect(s.pairRequests).toEqual([]);
   });
 
   test("a phone pairing with the sheet closed is a toast", () => {
@@ -306,6 +315,7 @@ describe("applyEvent", () => {
         url: "http://x/pair?code=y",
         expires_in_secs: 300,
         qr_svg: "<svg/>",
+        pin: "048213",
         on_network: true,
         firewall: null,
       }),

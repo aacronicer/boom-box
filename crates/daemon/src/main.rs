@@ -85,10 +85,12 @@ async fn main() -> Result<()> {
     if args.pair {
         let pairing = core.create_pairing().context("creating a pairing code")?;
         println!(
-            "\nScan with your phone to pair (expires in {} min):\n{}\n  {}\n",
+            "\nScan with your phone to pair (expires in {} min):\n{}\n  {}\n\nOr type this code in the Boom Box app: {} {}\n",
             pairing.expires_in_secs / 60,
             pairing.qr_terminal,
-            pairing.url
+            pairing.url,
+            &pairing.pin[..3],
+            &pairing.pin[3..]
         );
     }
 

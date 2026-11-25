@@ -29,8 +29,9 @@ Packages are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
 2. Point the phone's camera at the QR code and open the link: the phone is paired
    and can control Boom Box from the browser right away.
 3. Optional: Boom Box shows how to add it to the home screen. Open it from there
-   and, if it asks, press **Scan QR** and photograph the fresh code on the
-   computer. The home-screen app also uses Scan QR to switch computers.
+   and, if it isn't connected yet, press **Connect** and then **Allow** on the
+   computer. No camera needed. You can also type the 6-digit code shown under
+   the QR, or photograph the QR with **Scan QR**.
 
 ## Run the desktop app (Linux)
 

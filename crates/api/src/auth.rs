@@ -100,18 +100,40 @@ pub(crate) enum RedeemError {
 
 struct PendingCode {
     hash: String,
+    /// Hash of the 6-digit code typed instead of scanning; `None` once
+    /// cancelled after too many wrong guesses.
+    pin_hash: Option<String>,
     expires: Instant,
+}
+
+/// Wrong 6-digit codes before every outstanding one is cancelled: 10 guesses
+/// at a 1-in-a-million code, and then nothing left to guess.
+const MAX_PIN_FAILURES: u32 = 10;
+
+/// A new pairing code: the long one in the QR link and the short one to type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NewCode {
+    pub(crate) code: String,
+    pub(crate) pin: String,
+}
+
+/// A random 6-digit code, e.g. `"048213"`.
+pub(crate) fn random_pin() -> Result<String> {
+    let mut bytes = [0u8; 4];
+    getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("random: {e}"))?;
+    Ok(format!("{:06}", u32::from_le_bytes(bytes) % 1_000_000))
 }
 
 /// Outstanding one-time pairing codes, hashed, oldest first.
 pub(crate) struct PairingCodes {
     ttl: Duration,
     pending: VecDeque<PendingCode>,
+    pin_failures: u32,
 }
 
 impl PairingCodes {
     pub(crate) fn new(ttl: Duration) -> Self {
-        Self { ttl, pending: VecDeque::new() }
+        Self { ttl, pending: VecDeque::new(), pin_failures: 0 }
     }
 
     pub(crate) fn ttl(&self) -> Duration {
@@ -126,16 +148,52 @@ impl PairingCodes {
         self.pending.retain(|p| p.expires > now);
     }
 
-    /// Creates a code and remembers its hash. Returns the plain code.
-    pub(crate) fn create(&mut self) -> Result<String> {
+    /// Creates a code (and its 6-digit twin) and remembers their hashes.
+    pub(crate) fn create(&mut self) -> Result<NewCode> {
         let now = Instant::now();
         self.prune(now);
         while self.pending.len() >= MAX_PENDING_CODES {
             self.pending.pop_front();
         }
         let code = random_secret(CODE_BYTES)?;
-        self.pending.push_back(PendingCode { hash: hash_secret(&code), expires: now + self.ttl });
-        Ok(code)
+        // Unique among the outstanding ones, so a pin always means one code.
+        let pin = loop {
+            let pin = random_pin()?;
+            let hash = hash_secret(&pin);
+            if !self.pending.iter().any(|p| p.pin_hash.as_deref() == Some(hash.as_str())) {
+                break pin;
+            }
+        };
+        self.pending.push_back(PendingCode {
+            hash: hash_secret(&code),
+            pin_hash: Some(hash_secret(&pin)),
+            expires: now + self.ttl,
+        });
+        Ok(NewCode { code, pin })
+    }
+
+    /// Consumes a code by its 6-digit twin. Too many wrong guesses cancel
+    /// every outstanding 6-digit code (the QR links keep working).
+    pub(crate) fn redeem_pin(&mut self, pin: &str) -> Result<(), RedeemError> {
+        let now = Instant::now();
+        let hash = hash_secret(pin.trim());
+        let pos = self.pending.iter().position(|p| p.pin_hash.as_deref() == Some(hash.as_str()));
+        let result = match pos.and_then(|i| self.pending.remove(i)) {
+            Some(p) if p.expires > now => Ok(()),
+            Some(_) => Err(RedeemError::Expired),
+            None => {
+                self.pin_failures += 1;
+                if self.pin_failures >= MAX_PIN_FAILURES {
+                    for p in &mut self.pending {
+                        p.pin_hash = None;
+                    }
+                    self.pin_failures = 0;
+                }
+                Err(RedeemError::Unknown)
+            }
+        };
+        self.prune(now);
+        result
     }
 
     /// Consumes a code. Each code works once; expired codes are refused.
@@ -255,8 +313,8 @@ mod tests {
     #[test]
     fn codes_are_single_use_and_capped() {
         let mut codes = PairingCodes::new(PAIRING_TTL);
-        let first = codes.create().unwrap();
-        let second = codes.create().unwrap();
+        let first = codes.create().unwrap().code;
+        let second = codes.create().unwrap().code;
         assert_eq!(codes.redeem(&second), Ok(()));
         assert_eq!(codes.redeem(&second), Err(RedeemError::Unknown));
         for _ in 0..MAX_PENDING_CODES {
@@ -270,6 +328,29 @@ mod tests {
     fn expired_codes_fail() {
         let mut codes = PairingCodes::new(Duration::ZERO);
         let code = codes.create().unwrap();
-        assert!(codes.redeem(&code).is_err());
+        assert!(codes.redeem(&code.code).is_err());
+        assert!(codes.redeem_pin(&code.pin).is_err());
+    }
+
+    #[test]
+    fn pins_are_six_digits_single_use_and_tied_to_their_code() {
+        let mut codes = PairingCodes::new(PAIRING_TTL);
+        let a = codes.create().unwrap();
+        assert!(a.pin.len() == 6 && a.pin.chars().all(|c| c.is_ascii_digit()), "{}", a.pin);
+        assert_eq!(codes.redeem_pin(&format!(" {} ", a.pin)), Ok(()));
+        assert_eq!(codes.redeem_pin(&a.pin), Err(RedeemError::Unknown));
+        assert_eq!(codes.redeem(&a.code), Err(RedeemError::Unknown), "the QR link went with it");
+    }
+
+    #[test]
+    fn guessing_pins_cancels_them_but_not_the_qr_links() {
+        let mut codes = PairingCodes::new(PAIRING_TTL);
+        let a = codes.create().unwrap();
+        let wrong = if a.pin == "000000" { "000001" } else { "000000" };
+        for _ in 0..MAX_PIN_FAILURES {
+            assert_eq!(codes.redeem_pin(wrong), Err(RedeemError::Unknown));
+        }
+        assert_eq!(codes.redeem_pin(&a.pin), Err(RedeemError::Unknown), "pins are cancelled");
+        assert_eq!(codes.redeem(&a.code), Ok(()), "the QR link still works");
     }
 }

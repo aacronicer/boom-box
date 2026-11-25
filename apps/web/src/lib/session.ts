@@ -79,29 +79,33 @@ export interface PairResult {
   server_name: string;
 }
 
-/** Swaps a one-time pairing code for a long-lived token (`POST /pair`). */
-export async function pair(
-  code: string,
-  name: string,
-  fetchImpl: typeof fetch = fetch,
+const OFF_NETWORK = "Couldn't reach your computer. Check that this phone is on the same Wi-Fi.";
+
+async function postPair(
+  body: Record<string, string>,
+  expiredMessage: string,
+  fetchImpl: typeof fetch,
 ): Promise<PairResult> {
   let res: Response;
   try {
     res = await fetchImpl("/pair", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, name }),
+      body: JSON.stringify(body),
     });
   } catch {
-    throw new Error("Couldn't reach your computer. Check that this phone is on the same Wi-Fi.");
+    throw new Error(OFF_NETWORK);
   }
   if (!res.ok) {
     if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410) {
-      throw new Error("This pairing code has expired or was already used. Make a new one on your computer.");
+      throw new Error(expiredMessage);
     }
     throw new Error(`Pairing failed (HTTP ${res.status}). Try again.`);
   }
-  const body: unknown = await res.json().catch(() => null);
+  return parsePairResult(await res.json().catch(() => null));
+}
+
+function parsePairResult(body: unknown): PairResult {
   if (
     !body ||
     typeof body !== "object" ||
@@ -110,5 +114,76 @@ export async function pair(
   ) {
     throw new Error("Your computer sent an unexpected answer. Update Boom Box and try again.");
   }
-  return body as PairResult;
+  return { token: (body as PairResult).token, server_name: (body as PairResult).server_name };
+}
+
+/** Swaps a one-time pairing code for a long-lived token (`POST /pair`). */
+export async function pair(code: string, name: string, fetchImpl: typeof fetch = fetch): Promise<PairResult> {
+  return postPair({ code, name }, "This pairing code has expired or was already used. Make a new one on your computer.", fetchImpl);
+}
+
+/** The same with the 6-digit code shown under the QR code. */
+export async function pairWithPin(pin: string, name: string, fetchImpl: typeof fetch = fetch): Promise<PairResult> {
+  return postPair(
+    { pin: pin.replace(/\D/g, ""), name },
+    "That code is wrong or has expired. Check the 6 digits under the QR code on your computer.",
+    fetchImpl,
+  );
+}
+
+/** Just the digits, at most 6: what the code box keeps as the user types. */
+export function cleanPin(input: string): string {
+  return input.replace(/\D/g, "").slice(0, 6);
+}
+
+/** Asks the computer to let this device in (`POST /api/pair-requests`); a paired screen answers. */
+export async function askToPair(
+  name: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; expiresInSecs: number }> {
+  let res: Response;
+  try {
+    res = await fetchImpl("/api/pair-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  } catch {
+    throw new Error(OFF_NETWORK);
+  }
+  if (res.status === 429) throw new Error("Too many devices are asking right now. Try again in a minute.");
+  if (!res.ok) throw new Error(`Couldn't ask your computer (HTTP ${res.status}). Try again.`);
+  const body = (await res.json().catch(() => null)) as { id?: unknown; expires_in_secs?: unknown } | null;
+  if (typeof body?.id !== "string" || typeof body.expires_in_secs !== "number") {
+    throw new Error("Your computer sent an unexpected answer. Update Boom Box and try again.");
+  }
+  return { id: body.id, expiresInSecs: body.expires_in_secs };
+}
+
+export type PairRequestAnswer = { status: "waiting" } | { status: "denied" } | { status: "expired" } | ({ status: "approved" } & PairResult);
+
+/** Checks whether the computer answered (`GET /api/pair-requests/{id}`). */
+export async function pairRequestAnswer(id: string, fetchImpl: typeof fetch = fetch): Promise<PairRequestAnswer> {
+  const res = await fetchImpl(`/api/pair-requests/${encodeURIComponent(id)}`, { cache: "no-store" });
+  const body = (await res.json().catch(() => null)) as { status?: unknown } | null;
+  switch (body?.status) {
+    case "waiting":
+    case "denied":
+    case "expired":
+      return { status: body.status };
+    case "approved":
+      return { status: "approved", ...parsePairResult(body) };
+    default:
+      throw new Error("Your computer sent an unexpected answer. Update Boom Box and try again.");
+  }
+}
+
+/** The computer's name, before pairing (`GET /api/info`, no token needed). */
+export async function serverName(fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  try {
+    const body = (await (await fetchImpl("/api/info")).json()) as { server_name?: unknown };
+    return typeof body.server_name === "string" ? body.server_name : null;
+  } catch {
+    return null;
+  }
 }

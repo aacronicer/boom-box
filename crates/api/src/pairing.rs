@@ -14,6 +14,8 @@ pub struct PairingInfo {
     pub url: String,
     /// The one-time code alone (also inside `url`).
     pub code: String,
+    /// The same code as 6 digits, to type into the app instead of scanning.
+    pub pin: String,
     pub expires_in_secs: u32,
     /// The QR code as a standalone SVG document (black on white).
     pub qr_svg: String,

@@ -15,7 +15,11 @@ import type { VolumeTarget } from "./VolumeTarget";
  * Events (core → clients). Everything except `welcome`, `pairing`, `ack` and
  * `error` is broadcast to every connected client.
  */
-export type Event = { "type": "welcome", server_name: string, protocol_version: number, } | { "type": "snapshot" } & Snapshot | { "type": "device_connected", device: Device, } | { "type": "device_disconnected", device_id: DeviceId, } | { "type": "device_changed", device: Device, } | { "type": "stream_started", stream: Stream, } | { "type": "stream_ended", stream_id: StreamId, } | { "type": "stream_changed", stream: Stream, } | { "type": "route_changed", stream_id: StreamId, device_ids: Array<DeviceId>, volume: number, } | { "type": "track_changed", stream_id: StreamId, media: MediaInfo | null, } | { "type": "volume_changed", target: VolumeTarget, level: number, muted: boolean, } | { "type": "routes_changed", routes: Array<SavedRoute>, } | { "type": "fallback_changed", device_id: DeviceId | null, } | { "type": "notice", level: NoticeLevel, text: string, } | { "type": "levels" } & Levels | { "type": "pairing", url: string, expires_in_secs: number, qr_svg: string, 
+export type Event = { "type": "welcome", server_name: string, protocol_version: number, } | { "type": "snapshot" } & Snapshot | { "type": "device_connected", device: Device, } | { "type": "device_disconnected", device_id: DeviceId, } | { "type": "device_changed", device: Device, } | { "type": "stream_started", stream: Stream, } | { "type": "stream_ended", stream_id: StreamId, } | { "type": "stream_changed", stream: Stream, } | { "type": "route_changed", stream_id: StreamId, device_ids: Array<DeviceId>, volume: number, } | { "type": "track_changed", stream_id: StreamId, media: MediaInfo | null, } | { "type": "volume_changed", target: VolumeTarget, level: number, muted: boolean, } | { "type": "routes_changed", routes: Array<SavedRoute>, } | { "type": "fallback_changed", device_id: DeviceId | null, } | { "type": "notice", level: NoticeLevel, text: string, } | { "type": "levels" } & Levels | { "type": "pairing", url: string, 
+/**
+ * The same one-time code as 6 digits, to type into the app instead.
+ */
+pin: string, expires_in_secs: number, qr_svg: string, 
 /**
  * `false` when this computer has no local network address, so no
  * phone can reach the link.
@@ -24,4 +28,4 @@ on_network: boolean,
 /**
  * The active firewall and whether it lets phones in; `null` if none.
  */
-firewall: FirewallStatus | null, } | { "type": "client_paired", name: string, } | { "type": "ack", req_id: number, } | { "type": "error", req_id: number | null, message: string, };
+firewall: FirewallStatus | null, } | { "type": "pair_request", id: string, name: string, address: string, expires_in_secs: number, } | { "type": "pair_request_closed", id: string, } | { "type": "client_paired", name: string, } | { "type": "ack", req_id: number, } | { "type": "error", req_id: number | null, message: string, };

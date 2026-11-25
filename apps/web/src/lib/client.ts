@@ -10,9 +10,14 @@ import { SILENT, setLevels, wantLevels } from "./levels";
 import { clientName, isInstalled, wantsGetApp } from "./install";
 import type { ScanTarget } from "./scan";
 import {
+  type PairRequestAnswer,
+  type PairResult,
+  askToPair,
   clearToken,
   guessDeviceName,
   pair,
+  pairRequestAnswer,
+  pairWithPin,
   pairingCode,
   readToken,
   saveServerName,
@@ -124,10 +129,20 @@ function syncLevelWatch(): void {
  * already paired and can carry on).
  */
 async function pairWithCode(code: string): Promise<string | null> {
+  return finishPairing(() => pair(code, thisDeviceName()));
+}
+
+/** What the computer's list calls this phone, e.g. "iPhone · Home screen app". */
+function thisDeviceName(): string {
+  return clientName(guessDeviceName(navigator.userAgent), isInstalled());
+}
+
+/** Runs one way of getting a token, then keeps it (see `pairWithCode`). */
+async function finishPairing(get: () => Promise<PairResult>): Promise<string | null> {
   const store = useApp.getState();
   store.setPairingIn({ phase: "working" });
   try {
-    const result = await pair(code, clientName(guessDeviceName(navigator.userAgent), isInstalled()));
+    const result = await get();
     saveToken(result.token);
     saveServerName(result.server_name);
     useApp.getState().setPairingIn({ phase: "idle" });
@@ -140,6 +155,66 @@ async function pairWithCode(code: string): Promise<string | null> {
     if (readToken()) useApp.getState().toast("warning", message);
     return null;
   }
+}
+
+/** Pairs with the 6 digits shown under the QR code, then connects. */
+export async function pairWithDigits(pin: string): Promise<void> {
+  const token = await finishPairing(() => pairWithPin(pin, thisDeviceName()));
+  if (token) connect(token);
+}
+
+/** How often the phone checks whether the computer said yes. */
+const APPROVAL_POLL_MS = 1500;
+let approvalRun = 0;
+
+/**
+ * Asks the computer to let this phone in; someone presses Allow there. No
+ * camera, no code: the app already knows which computer it belongs to.
+ */
+export async function pairByApproval(): Promise<void> {
+  const run = ++approvalRun;
+  const store = useApp.getState();
+  store.setPairingIn({ phase: "working" });
+  let id: string;
+  try {
+    const req = await askToPair(thisDeviceName());
+    id = req.id;
+    store.setPairingIn({ phase: "waiting", expiresAt: Date.now() + req.expiresInSecs * 1000 });
+  } catch (err) {
+    store.setPairingIn({ phase: "failed", message: err instanceof Error ? err.message : "Couldn't ask your computer." });
+    return;
+  }
+  for (;;) {
+    await new Promise((r) => setTimeout(r, APPROVAL_POLL_MS));
+    if (run !== approvalRun) return; // cancelled or asked again
+    let answer: PairRequestAnswer;
+    try {
+      answer = await pairRequestAnswer(id);
+    } catch {
+      continue; // a dropped request; the next check usually works
+    }
+    if (run !== approvalRun) return;
+    if (answer.status === "waiting") continue;
+    if (answer.status === "approved") {
+      const token = await finishPairing(async () => answer);
+      if (token) connect(token);
+    } else {
+      useApp.getState().setPairingIn({
+        phase: "failed",
+        message:
+          answer.status === "denied"
+            ? "Your computer said no. Ask again if that was a mistake."
+            : "No answer from your computer. Make sure Boom Box is open there, then ask again.",
+      });
+    }
+    return;
+  }
+}
+
+/** Stops waiting for the computer's answer. */
+export function cancelApproval(): void {
+  approvalRun++;
+  useApp.getState().setPairingIn({ phase: "idle" });
 }
 
 /**

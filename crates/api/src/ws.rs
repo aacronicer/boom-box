@@ -306,11 +306,19 @@ async fn handle_text(
                 Err(FirewallError::Failed(message)) => send_error(sink, req_id, message).await,
             }
         }
+        Command::AnswerPairRequest { id, allow } => match api.answer_pair_request(&id, allow).await {
+            Ok(()) => match req_id {
+                Some(req_id) => send_event(sink, &Event::Ack { req_id }).await,
+                None => Ok(()),
+            },
+            Err(message) => send_error(sink, req_id, message).await,
+        },
         Command::CreatePairing {} => match api.create_pairing_for_bound_port() {
             Ok(p) => {
                 let (on_network, firewall) = api.network_status().await;
                 let event = Event::Pairing {
                     url: p.url,
+                    pin: p.pin,
                     expires_in_secs: p.expires_in_secs,
                     qr_svg: p.qr_svg,
                     on_network,

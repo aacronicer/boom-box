@@ -34,7 +34,12 @@ struct AppState {
 
 #[derive(Deserialize)]
 struct PairRequest {
+    /// The code from the QR link…
+    #[serde(default)]
     code: String,
+    /// …or its 6-digit twin, typed in.
+    #[serde(default)]
+    pin: String,
     #[serde(default)]
     name: String,
 }
@@ -66,6 +71,11 @@ pub(crate) fn router(
     let api_routes = Router::new()
         .route("/ws", get(ws_handler))
         .route("/api/info", get(info_handler))
+        .route(
+            "/api/pair-requests",
+            post(pair_request_handler).layer(DefaultBodyLimit::max(PAIR_BODY_LIMIT)),
+        )
+        .route("/api/pair-requests/{id}", get(pair_request_status_handler))
         .route("/api/{*rest}", any(api_not_found));
 
     let pair = post(pair_handler).layer(DefaultBodyLimit::max(PAIR_BODY_LIMIT));
@@ -117,11 +127,12 @@ async fn pair_handler(
     let Ok(req) = serde_json::from_slice::<PairRequest>(&body) else {
         return json_error(StatusCode::BAD_REQUEST, "expected JSON {\"code\", \"name\"}");
     };
-    let code = req.code.trim();
-    if code.is_empty() {
-        return json_error(StatusCode::BAD_REQUEST, "missing pairing code");
-    }
-    let redeemed = state.api.pairing_codes().redeem(code);
+    let (code, pin) = (req.code.trim(), req.pin.trim());
+    let redeemed = match (code.is_empty(), pin.is_empty()) {
+        (false, _) => state.api.pairing_codes().redeem(code),
+        (true, false) => state.api.pairing_codes().redeem_pin(pin),
+        (true, true) => return json_error(StatusCode::BAD_REQUEST, "missing pairing code"),
+    };
     if let Err(e) = redeemed {
         warn!(%peer, "pairing refused: {e}");
         let message = match e {
@@ -155,6 +166,72 @@ async fn pair_handler(
     state.api.inner.engine.announce(Event::ClientPaired { name: name.clone() });
     let body = PairResponse { token, server_name: state.api.inner.config.server_name.clone() };
     ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
+}
+
+#[derive(Deserialize)]
+struct PairRequestBody {
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Serialize)]
+struct PairRequestCreated {
+    id: String,
+    expires_in_secs: u32,
+}
+
+/// What `GET /api/pair-requests/{id}` answers.
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum PairRequestStatus {
+    Waiting,
+    Approved { token: String, server_name: String },
+    Denied,
+    Expired,
+}
+
+/// `POST /api/pair-requests {name}`: ask the paired screens to let this device in.
+async fn pair_request_handler(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    body: Bytes,
+) -> Response {
+    let name = serde_json::from_slice::<PairRequestBody>(&body).map(|b| sanitize_name(&b.name)).unwrap_or_else(|_| sanitize_name(""));
+    let created = state.api.pair_requests().create(name.clone(), peer.ip());
+    let (id, replaced) = match created {
+        Ok(Some(x)) => x,
+        Ok(None) => return json_error(StatusCode::TOO_MANY_REQUESTS, "too many pairing requests; try again in a minute"),
+        Err(e) => {
+            warn!("creating a pairing request failed: {e:#}");
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "could not create the request");
+        }
+    };
+    let engine = &state.api.inner.engine;
+    if let Some(old) = replaced {
+        engine.announce(Event::PairRequestClosed { id: old });
+    }
+    let expires_in_secs = u32::try_from(crate::approval::REQUEST_TTL.as_secs()).unwrap_or(u32::MAX);
+    info!(%peer, client = %name, "pairing requested");
+    engine.announce(Event::PairRequest { id: id.clone(), name, address: peer.ip().to_string(), expires_in_secs });
+    (StatusCode::CREATED, [(header::CACHE_CONTROL, "no-store")], Json(PairRequestCreated { id, expires_in_secs }))
+        .into_response()
+}
+
+/// `GET /api/pair-requests/{id}`: the phone checks for an answer.
+async fn pair_request_status_handler(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    use crate::approval::Outcome;
+    let status = match state.api.pair_requests().poll(&id) {
+        Outcome::Waiting => PairRequestStatus::Waiting,
+        Outcome::Approved(token) => {
+            PairRequestStatus::Approved { token, server_name: state.api.inner.config.server_name.clone() }
+        }
+        Outcome::Denied => PairRequestStatus::Denied,
+        Outcome::Gone => PairRequestStatus::Expired,
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Json(status)).into_response()
 }
 
 const UI_MISSING_PAGE: &str = r#"<!doctype html>

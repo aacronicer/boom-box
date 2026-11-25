@@ -32,43 +32,55 @@ export function parsePairingLink(text: string, currentOrigin: string): ScanTarge
   return { kind: "elsewhere", url: url.href, host: url.host };
 }
 
-/** Longest side photos are scaled to before decoding: big enough for a QR on a screen, quick to scan. */
-const MAX_SIDE = 1600;
+/**
+ * Sizes (longest side) a photo is tried at, largest first. A phone camera's
+ * 12 MP is more than a QR on a screen needs; a smaller copy also smooths the
+ * moiré stripes a screen leaves in photos.
+ */
+const SIDES = [2000, 1100];
 
 interface BarcodeDetectorLike {
   detect(image: ImageBitmapSource): Promise<Array<{ rawValue: string }>>;
 }
 type BarcodeDetectorCtor = new (opts: { formats: string[] }) => BarcodeDetectorLike;
 
+function pixels(bitmap: ImageBitmap, maxSide: number): ImageData | null {
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  return ctx.getImageData(0, 0, w, h);
+}
+
 /** Finds a QR code in a photo and returns its text, or `null` if there is none. */
 export async function decodeQrFromImage(file: Blob): Promise<string | null> {
   const bitmap = await createImageBitmap(file);
   try {
-    // The browser's own detector where it exists (fast, handles angles well).
+    // The phone's own detector where the browser offers it (fast, good with angles).
     const Detector = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
     if (Detector) {
       try {
         const found = await new Detector({ formats: ["qr_code"] }).detect(bitmap);
         if (found[0]?.rawValue) return found[0].rawValue;
       } catch {
-        // Unsupported format or context: fall back to jsQR.
+        // Not available here: zxing below.
       }
     }
-
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const w = Math.max(1, Math.round(bitmap.width * scale));
-    const h = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(bitmap, 0, 0, w, h);
-    const { data } = ctx.getImageData(0, 0, w, h);
-    // Loaded only when someone scans, so it never weighs on startup.
-    const { default: jsQR } = await import("jsqr");
-    // Screens photographed in a dark room can come out inverted; try both.
-    return jsQR(data, w, h, { inversionAttempts: "attemptBoth" })?.data ?? null;
+    const { readQr } = await import("./zxing");
+    for (const side of SIDES) {
+      const image = pixels(bitmap, side);
+      if (!image) return null;
+      const text = await readQr(image);
+      if (text) return text;
+      // Already smaller than the next try: nothing more to gain.
+      if (Math.max(bitmap.width, bitmap.height) <= side) break;
+    }
+    return null;
   } finally {
     bitmap.close();
   }

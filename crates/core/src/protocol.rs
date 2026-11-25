@@ -66,6 +66,8 @@ pub enum Command {
     /// the OS's permission prompt. Only accepted from this computer (the
     /// desktop window), never from a phone.
     AllowPhones {},
+    /// Allow (`true`) or refuse a device's request to pair ([`Event::PairRequest`]).
+    AnswerPairRequest { id: String, allow: bool },
     /// Start (`true`) or stop receiving [`Event::Levels`] on this connection.
     /// Off by default; a client turns it on while its meters are on screen.
     WatchLevels { on: bool },
@@ -135,6 +137,8 @@ pub enum Event {
     /// Answer to `create_pairing`, sent only to the requesting client.
     Pairing {
         url: String,
+        /// The same one-time code as 6 digits, to type into the app instead.
+        pin: String,
         expires_in_secs: u32,
         qr_svg: String,
         /// `false` when this computer has no local network address, so no
@@ -143,6 +147,12 @@ pub enum Event {
         /// The active firewall and whether it lets phones in; `null` if none.
         firewall: Option<FirewallStatus>,
     },
+    /// A device on the network asks to pair (`POST /api/pair-requests`), e.g.
+    /// the home-screen app. Any paired screen may answer with
+    /// `answer_pair_request` within `expires_in_secs`.
+    PairRequest { id: String, name: String, address: String, expires_in_secs: u32 },
+    /// That request was answered (here or on another screen), replaced or withdrawn.
+    PairRequestClosed { id: String },
     /// A phone (or browser) just paired, e.g. `"Pixel 8 · Chrome"`. Lets the
     /// pairing dialog say so and show a fresh code for the next one.
     ClientPaired { name: String },

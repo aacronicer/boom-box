@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, test } from "bun:test";
 
-import { guessDeviceName, pair, pairingCode, tokenFromHash } from "./session";
+import { askToPair, cleanPin, guessDeviceName, pair, pairRequestAnswer, pairWithPin, pairingCode, tokenFromHash } from "./session";
 
 describe("session", () => {
   test("tokenFromHash", () => {
@@ -64,5 +64,40 @@ describe("session", () => {
       throw new TypeError("network");
     }) as unknown as typeof fetch;
     await expect(pair("c", "x", fetchImpl)).rejects.toThrow(/same Wi-Fi/);
+  });
+
+  test("the 6-digit code is posted as digits only", async () => {
+    let body: unknown = null;
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      body = JSON.parse(init?.body as string);
+      return new Response(JSON.stringify({ token: "t", server_name: "desk" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await pairWithPin("048 213", "iPhone", fetchImpl);
+    expect(body).toEqual({ pin: "048213", name: "iPhone" });
+    const wrong = (async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
+    await expect(pairWithPin("000000", "x", wrong)).rejects.toThrow(/6 digits/);
+  });
+
+  test("the code box keeps six digits", () => {
+    expect(cleanPin("04 82-13")).toBe("048213");
+    expect(cleanPin("1234567")).toBe("123456");
+    expect(cleanPin("abc")).toBe("");
+  });
+
+  test("asking to pair, then the answers", async () => {
+    const ask = (async () => new Response(JSON.stringify({ id: "r1", expires_in_secs: 120 }), { status: 201 })) as unknown as typeof fetch;
+    expect(await askToPair("iPhone", ask)).toEqual({ id: "r1", expiresInSecs: 120 });
+    const busy = (async () => new Response("", { status: 429 })) as unknown as typeof fetch;
+    await expect(askToPair("x", busy)).rejects.toThrow(/in a minute/);
+
+    const answer = (json: object) => (async () => new Response(JSON.stringify(json), { status: 200 })) as unknown as typeof fetch;
+    expect(await pairRequestAnswer("r1", answer({ status: "waiting" }))).toEqual({ status: "waiting" });
+    expect(await pairRequestAnswer("r1", answer({ status: "denied" }))).toEqual({ status: "denied" });
+    expect(await pairRequestAnswer("r1", answer({ status: "approved", token: "t", server_name: "desk" }))).toEqual({
+      status: "approved",
+      token: "t",
+      server_name: "desk",
+    });
+    await expect(pairRequestAnswer("r1", answer({ status: "approved" }))).rejects.toThrow(/unexpected/);
   });
 });

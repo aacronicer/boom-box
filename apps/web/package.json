@@ -1,6 +1,6 @@
 {
   "name": "@boombox/web",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Boom Box UI: the desktop window and the phone remote",
   "license": "Apache-2.0",
   "private": true,
@@ -18,10 +18,10 @@
     "@fontsource/barlow-condensed": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/permanent-marker": "^5.3.0",
-    "jsqr": "1.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.0",
+    "zxing-wasm": "^3.1.8"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

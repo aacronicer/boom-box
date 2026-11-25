@@ -27,6 +27,7 @@ import { DevicePicker } from "./components/DevicePicker";
 import { Header } from "./components/Header";
 import { NotPaired } from "./components/NotPaired";
 import { PairingModal } from "./components/PairingModal";
+import { PairRequestPrompt } from "./components/PairRequestPrompt";
 import { SavedRoutes } from "./components/SavedRoutes";
 import { ScanKey } from "./components/ScanKey";
 import { StreamCard, StreamPreview } from "./components/StreamCard";
@@ -196,6 +197,7 @@ function Dashboard() {
       <DevicePicker />
       <PairingModal />
       <GetAppSheet />
+      <PairRequestPrompt />
     </DndContext>
   );
 }

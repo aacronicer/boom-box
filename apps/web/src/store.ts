@@ -23,6 +23,8 @@ export type PairingState =
       status: "ready";
       url: string;
       qrSvg: string;
+      /** The same code as 6 digits, to type into the app. */
+      pin: string;
       expiresAt: number;
       /** False when the computer has no network address phones could use. */
       onNetwork: boolean;
@@ -59,6 +61,15 @@ export interface CoreState {
   toasts: Toast[];
   nextToastId: number;
   pairing: PairingState;
+  /** Devices asking to pair, oldest first; any paired screen may answer. */
+  pairRequests: PairRequest[];
+}
+
+export interface PairRequest {
+  id: string;
+  name: string;
+  address: string;
+  expiresAt: number;
 }
 
 /** How many toasts can be on screen at once; older ones are dropped. */
@@ -75,6 +86,7 @@ export const initialCoreState: CoreState = {
   toasts: [],
   nextToastId: 1,
   pairing: { status: "closed" },
+  pairRequests: [],
 };
 
 // ----------------------------------------------------------------------
@@ -205,12 +217,27 @@ export function applyEvent(state: CoreState, event: Event, now: number = Date.no
           status: "ready",
           url: event.url,
           qrSvg: event.qr_svg,
+          pin: event.pin,
           expiresAt: now + event.expires_in_secs * 1000,
           onNetwork: event.on_network,
           firewall: event.firewall,
           paired: "paired" in state.pairing ? (state.pairing.paired ?? null) : null,
         },
       };
+
+    case "pair_request":
+      return {
+        ...state,
+        pairRequests: upsert(state.pairRequests, {
+          id: event.id,
+          name: event.name,
+          address: event.address,
+          expiresAt: now + event.expires_in_secs * 1000,
+        }),
+      };
+
+    case "pair_request_closed":
+      return { ...state, pairRequests: state.pairRequests.filter((r) => r.id !== event.id) };
 
     case "client_paired":
       // With the pairing sheet open it shows the name (and lib/client fetches
@@ -252,7 +279,12 @@ export function applyEvent(state: CoreState, event: Event, now: number = Date.no
 export interface AppState extends CoreState {
   status: ConnectionStatus;
   /** Set while the page is exchanging a `/pair?code=` for a token. */
-  pairingIn: { phase: "idle" } | { phase: "working" } | { phase: "failed"; message: string };
+  pairingIn:
+    | { phase: "idle" }
+    | { phase: "working" }
+    /** Asked the computer; waiting for someone to press Allow there. */
+    | { phase: "waiting"; expiresAt: number }
+    | { phase: "failed"; message: string };
   /** Just paired in a phone's browser: offer to put Boom Box on the home screen. */
   getApp: boolean;
   /** The stream whose device picker is open, if any. */

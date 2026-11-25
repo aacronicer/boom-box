@@ -191,6 +191,14 @@ export function PairingModal() {
             </button>
           </div>
           {!expired && (
+            <p className="flex flex-wrap items-baseline justify-center gap-x-2.5 gap-y-1 text-center text-[13px] text-ink-2">
+              <span>Or type this code in the app:</span>
+              <span className="vfd text-[22px] tracking-[0.12em]" aria-label={pairing.pin.split("").join(" ")}>
+                {pairing.pin.slice(0, 3)} {pairing.pin.slice(3)}
+              </span>
+            </p>
+          )}
+          {!expired && (
             <p className="flex items-center justify-center gap-2 text-ink-2" aria-live="off">
               <span className="legend text-[12px]">Expires in</span>
               <span className="vfd text-[15px]">{formatCountdown(remaining)}</span>

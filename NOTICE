@@ -8,5 +8,7 @@ The web UI bundles the Barlow Condensed and JetBrains Mono fonts (via
 @fontsource), each licensed under the SIL Open Font License 1.1, and the
 Permanent Marker font, licensed under the Apache License 2.0.
 
-The phone remote bundles jsQR (https://github.com/cozmo/jsQR) to read pairing
-QR codes from photos, licensed under the Apache License 2.0.
+The phone remote bundles zxing-wasm (https://github.com/Sec-ant/zxing-wasm),
+MIT License, Copyright (c) Ze-Zheng Wu, which compiles zxing-cpp
+(https://github.com/zxing-cpp/zxing-cpp), Apache License 2.0, to read pairing
+QR codes from photos.

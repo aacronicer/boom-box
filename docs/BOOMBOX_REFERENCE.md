@@ -175,7 +175,7 @@ The core watches devices and apps, keeps a routing table and enforces it through
 
 ## Protocol
 
-All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **5** (v2: routes target a set of devices; v3: `network` device kind, `Device.bluetooth_adapter`, `Device.latency_ms`; v4: `watch_levels` / `levels` for the VU meters; v5: `pairing.on_network` / `pairing.firewall`, `client_paired`, `allow_phones`). Clients compare `welcome.protocol_version` with their own and ask the user to restart on a mismatch.
+All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **5** (v2: routes target a set of devices; v3: `network` device kind, `Device.bluetooth_adapter`, `Device.latency_ms`; v4: `watch_levels` / `levels` for the VU meters; v5: `pairing.on_network` / `pairing.firewall` / `pairing.pin`, `client_paired`, `allow_phones`, `pair_request` / `pair_request_closed` / `answer_pair_request`). Clients compare `welcome.protocol_version` with their own and ask the user to restart on a mismatch.
 
 **Discovery.** The core advertises an mDNS service (`_boombox._tcp`) with the machine name and API port, TXT records `version` (app version) and `proto` (protocol version). Not advertised when bound to loopback.
 
@@ -184,7 +184,9 @@ All clients speak JSON over one WebSocket to the core. The types live in `crates
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /ws` | WebSocket upgrade (messages capped at 64 KiB) |
-| `POST /pair` | `{code, name}` → `{token, server_name}`; 400 malformed, 401 unknown/expired/used code |
+| `POST /pair` | `{code, name}` or `{pin, name}` → `{token, server_name}`; 400 malformed, 401 unknown/expired/used code |
+| `POST /api/pair-requests` | `{name}` → 201 `{id, expires_in_secs}`: ask to pair without a code; every paired screen gets `pair_request`. One waiting request per address (a new one replaces it), 8 in total (429), 2 minutes each. No auth |
+| `GET /api/pair-requests/{id}` | `{status: waiting}` / `{status: approved, token, server_name}` (handed over once) / `{status: denied}` / `{status: expired}`. The phone checks every 1.5 s. No auth |
 | `GET /api/info` | `{server_name, protocol_version}`, no auth |
 | `GET /*` | The web UI (SPA fallback, so `GET /pair?code=…` loads the app) |
 
@@ -194,6 +196,13 @@ All clients speak JSON over one WebSocket to the core. The types live in `crates
 2. Phone opens it and calls `POST /pair` with the code and a device name.
 3. Core checks the code (single use, short expiry) and returns a long-lived client token. Only a SHA-256 hash of the token is stored.
 4. Phone opens `ws://<lan-ip>:<port>/ws` and sends `auth {token}` as its first message within 5 s. Unknown tokens are rejected and the socket is closed.
+
+Two ways without the camera link, for the home-screen app (which can't open a live camera over plain http) and headless setups:
+
+- **Approval:** the phone calls `POST /api/pair-requests` with its name; every paired screen shows *“<name> wants to control Boom Box — from <address>”* with Allow / Deny (`answer_pair_request`); the phone collects its token from `GET /api/pair-requests/{id}`.
+- **6-digit code:** each pairing code has a 6-digit twin (`pairing.pin`, also printed by `boomboxd --pair`), typed into the app and sent as `POST /pair {pin}`. Ten wrong pins cancel every outstanding pin (the QR links keep working).
+
+Scanning a photo of the QR also works (zxing, served by the core itself, never a CDN).
 
 Pairing codes are 128-bit random, single use, expire after 5 minutes. WebSocket close codes: **4401** bad or unknown token (client should forget it and re-pair), **4408** no `auth` in time, **1011** the core could not check the token (keep it, retry), **1001** the core is shutting down.
 
@@ -213,6 +222,7 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `media` | `stream_id`, `action`: `play`, `pause`, `play_pause`, `next`, `previous` |
 | `set_fallback` | `device_id` or `null` (OS default) |
 | `create_pairing` | — (answered with `pairing`) |
+| `answer_pair_request` | `id`, `allow` (bool): answer a device's `pair_request`; allowing mints its token. Any paired client may answer |
 | `allow_phones` | — Open this computer's firewall to phones on the local network (TCP port of the core, local subnet only) through the OS's permission prompt. Only accepted over loopback, i.e. from the desktop window; a phone gets `error`. Linux: ufw or firewalld via `pkexec` (`crates/backend-linux/src/firewall.rs`) |
 | `watch_levels` | `on` (bool). Start/stop receiving `levels` on this connection; off by default. The web UI turns it on while its window is visible |
 | `play_media` | `source` (file or URL), `device_id` *(phase 3, not yet defined)* |
@@ -235,6 +245,8 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `fallback_changed` | `device_id` or `null` |
 | `notice` | `level` (`info`/`warning`/`error`), `text`: toast, e.g. a fallback move or an offline device |
 | `pairing` | `url`, `expires_in_secs`, `qr_svg`, `on_network` (false: the computer has no LAN address, no phone can reach the link), `firewall` (`null`, or `{kind: ufw/firewalld/windows, phones_allowed: true/false/null}`; `null` = can't tell, e.g. ufw's rules need root, but a rule Boom Box added is remembered). Only to the requester |
+| `pair_request` | `id`, `name`, `address` (its IP), `expires_in_secs`: a device asks to pair, to every client |
+| `pair_request_closed` | `id`: answered (anywhere), replaced or gone; screens drop the prompt |
 | `client_paired` | `name` of a phone/browser that just paired, to every client. The pairing sheet shows it and fetches a fresh code (so the home-screen app can pair next); otherwise a toast |
 | `levels` | `left`, `right`: 0–100, RMS over ~50 ms, linear in dB from −60 dBFS (0) to 0 dBFS (100). ~20 per second while something plays, only to clients that sent `watch_levels {on: true}`. Linux: a passive capture of each busy output's monitor while anyone watches; the loudest output wins |
 | `ack` / `error` | `req_id` / `req_id`, `message` (only to the requester) |
@@ -343,7 +355,7 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 - [ ] Where the code lives: repo name decided as **`boom-box`** under the personal account; still open: whether to secure a domain
 - [ ] Product name for the future hardware device
 - [ ] Licensing boundary for network receivers (proposed 2026-11-24, awaiting decision): open core = local devices, OS network speakers (AirPlay etc.) and one Boom Box receiver at a time (phone as speaker); pro = synchronised multi-room across several receivers, room groups, fleet management.
-- [ ] Installable PWA needs HTTPS: service workers only run in a secure context, so over `http://<lan-ip>` the phone gets a live web page but not an installable PWA. Options: self-signed cert + trust step, a local CA, or a relay-provided HTTPS URL (phase 4). *Interim (2026-11-25):* on the LAN's http the remote is added with the browser's Add to Home Screen (full-screen on iOS, a shortcut on Android); an install tip says where that is, or shows an INSTALL key where the browser offers one. Live camera access also needs https, so the installed app scans a pairing QR with **SCAN QR**: a file input with `capture` opens the camera, the photo is decoded in the page (BarcodeDetector if present, else jsQR, loaded on demand); a code from this computer pairs in place, one from another address opens it there. `public/sw.js` (network-first app shell) registers only on non-loopback https, e.g. Tailscale Serve, never in the desktop window.
+- [ ] Installable PWA needs HTTPS: service workers only run in a secure context, so over `http://<lan-ip>` the phone gets a live web page but not an installable PWA. Options: self-signed cert + trust step, a local CA, or a relay-provided HTTPS URL (phase 4). *Interim (2026-11-25):* on the LAN's http the remote is added with the browser's Add to Home Screen (full-screen on iOS, a shortcut on Android); an install tip says where that is, or shows an INSTALL key where the browser offers one. Live camera access also needs https, so the home-screen app pairs by **approval** (CONNECT → Allow on the computer) or the **6-digit code**; **SCAN QR** remains: a file input with `capture` opens the camera, the photo is decoded in the page (BarcodeDetector if present, else zxing-wasm at two sizes, loaded on demand); a code from this computer pairs in place, one from another address opens it there. `public/sw.js` (network-first app shell) registers only on non-loopback https, e.g. Tailscale Serve, never in the desktop window.
 
 **Risks**
 

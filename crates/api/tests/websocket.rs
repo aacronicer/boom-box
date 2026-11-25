@@ -158,7 +158,7 @@ async fn create_pairing_over_websocket() {
     let (mut ws, _) = h.client("Desktop").await;
     send_json(&mut ws, json!({"type": "create_pairing", "req_id": 2})).await;
     let url = match recv_event(&mut ws).await {
-        Some(Event::Pairing { url, expires_in_secs, qr_svg, on_network, firewall }) => {
+        Some(Event::Pairing { url, expires_in_secs, qr_svg, on_network, firewall, .. }) => {
             assert_eq!(expires_in_secs, 300);
             assert!(qr_svg.contains("<svg"));
             // Bound to loopback: no phone could reach this link.
@@ -272,4 +272,77 @@ async fn mdns_enabled_on_loopback_still_serves() {
     let (mut ws, _) = h.client("Phone").await;
     h.shutdown().await.unwrap();
     assert_eq!(expect_closed(&mut ws).await, Some(1001));
+}
+
+#[tokio::test]
+async fn a_phone_asks_and_the_desktop_approves() {
+    let h = start().await;
+    let (mut desk, _) = h.client("Desktop").await;
+
+    let resp = http(h.addr, "POST", "/api/pair-requests", Some(&json!({"name": "iPhone · Home screen app"}).to_string())).await;
+    assert_eq!(resp.status, 201, "{}", resp.body);
+    let id = serde_json::from_str::<serde_json::Value>(&resp.body).unwrap()["id"].as_str().unwrap().to_owned();
+
+    // The desktop is asked, with who and from where.
+    match recv_until(&mut desk, |e| matches!(e, Event::PairRequest { .. })).await {
+        Event::PairRequest { id: asked, name, address, expires_in_secs } => {
+            assert_eq!((asked.as_str(), name.as_str(), address.as_str()), (id.as_str(), "iPhone · Home screen app", "127.0.0.1"));
+            assert_eq!(expires_in_secs, 120);
+        }
+        _ => unreachable!(),
+    }
+    let poll = http(h.addr, "GET", &format!("/api/pair-requests/{id}"), None).await;
+    assert!(poll.body.contains(r#""status":"waiting""#), "{}", poll.body);
+
+    send_json(&mut desk, json!({"type": "answer_pair_request", "req_id": 1, "id": id, "allow": true})).await;
+    recv_until(&mut desk, |e| matches!(e, Event::Ack { req_id: 1 })).await;
+    recv_until(&mut desk, |e| matches!(e, Event::ClientPaired { name } if name == "iPhone · Home screen app")).await;
+
+    // The phone collects its token once, and it works.
+    let poll = http(h.addr, "GET", &format!("/api/pair-requests/{id}"), None).await;
+    let v: serde_json::Value = serde_json::from_str(&poll.body).unwrap();
+    assert_eq!(v["status"], "approved", "{}", poll.body);
+    assert_eq!(v["server_name"], "Test Box");
+    let token = v["token"].as_str().unwrap().to_owned();
+    let again = http(h.addr, "GET", &format!("/api/pair-requests/{id}"), None).await;
+    assert!(again.body.contains(r#""status":"expired""#), "handed over once: {}", again.body);
+
+    let mut phone = connect(h.addr).await;
+    send_json(&mut phone, json!({"type": "auth", "token": token})).await;
+    assert!(matches!(recv_event(&mut phone).await, Some(Event::Welcome { .. })));
+}
+
+#[tokio::test]
+async fn a_refused_request_gets_no_token() {
+    let h = start().await;
+    let (mut desk, _) = h.client("Desktop").await;
+    let resp = http(h.addr, "POST", "/api/pair-requests", Some(r#"{"name":"Stranger"}"#)).await;
+    let id = serde_json::from_str::<serde_json::Value>(&resp.body).unwrap()["id"].as_str().unwrap().to_owned();
+    recv_until(&mut desk, |e| matches!(e, Event::PairRequest { .. })).await;
+    send_json(&mut desk, json!({"type": "answer_pair_request", "req_id": 2, "id": id, "allow": false})).await;
+    recv_until(&mut desk, |e| matches!(e, Event::PairRequestClosed { .. })).await;
+    let poll = http(h.addr, "GET", &format!("/api/pair-requests/{id}"), None).await;
+    assert!(poll.body.contains(r#""status":"denied""#), "{}", poll.body);
+    assert!(!poll.body.contains("token"));
+    // Answering again fails.
+    send_json(&mut desk, json!({"type": "answer_pair_request", "req_id": 3, "id": id, "allow": true})).await;
+    recv_until(&mut desk, |e| matches!(e, Event::Error { req_id: Some(3), .. })).await;
+}
+
+#[tokio::test]
+async fn pair_by_typing_the_six_digits() {
+    let h = start().await;
+    let (mut desk, _) = h.client("Desktop").await;
+    send_json(&mut desk, json!({"type": "create_pairing", "req_id": 1})).await;
+    let pin = match recv_event(&mut desk).await {
+        Some(Event::Pairing { pin, .. }) => pin,
+        other => panic!("expected pairing, got {other:?}"),
+    };
+    assert!(pin.len() == 6 && pin.chars().all(|c| c.is_ascii_digit()), "{pin}");
+    let wrong = if pin == "123456" { "654321" } else { "123456" };
+    let resp = http(h.addr, "POST", "/pair", Some(&json!({"pin": wrong, "name": "Pixel"}).to_string())).await;
+    assert_eq!(resp.status, 401);
+    let resp = http(h.addr, "POST", "/pair", Some(&json!({"pin": pin, "name": "Pixel"}).to_string())).await;
+    assert_eq!(resp.status, 200, "{}", resp.body);
+    recv_until(&mut desk, |e| matches!(e, Event::ClientPaired { name } if name == "Pixel")).await;
 }

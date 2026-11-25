@@ -618,6 +618,7 @@ impl Engine {
             Command::CreatePairing {} => Err(EngineError::NotEngineCommand("create_pairing")),
             Command::WatchLevels { .. } => Err(EngineError::NotEngineCommand("watch_levels")),
             Command::AllowPhones {} => Err(EngineError::NotEngineCommand("allow_phones")),
+            Command::AnswerPairRequest { .. } => Err(EngineError::NotEngineCommand("answer_pair_request")),
             Command::Route { stream_id, device_ids } => self.route(&stream_id, &device_ids).await,
             Command::Unroute { stream_id } => self.unroute(&stream_id).await,
             Command::ForgetRoute { app_id } => self.forget_route(&app_id),
