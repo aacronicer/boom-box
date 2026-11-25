@@ -103,11 +103,26 @@ impl NodeEntry {
     }
 
     /// Streams that are part of the desktop, not an app anyone plays sound
-    /// with: speech-dispatcher's "dummy" output module keeps a silent stream
-    /// open as long as the speech service runs. (Its real voices, e.g. a screen
-    /// reader speaking through espeak-ng, are still listed.)
+    /// with. Listing them made the UI jump: a tape and a "from" line appeared
+    /// and vanished on every volume step.
+    ///
+    /// - Event sounds: the "volume changed" blip (COSMIC runs `pw-play
+    ///   --media-role Notification <sound>` on every volume change),
+    ///   notification pings, libcanberra sounds (`event.id`), anything played
+    ///   from the system sounds directory.
+    /// - speech-dispatcher's "dummy" output module, which keeps a silent stream
+    ///   open as long as the speech service runs. (Its real voices, e.g. a
+    ///   screen reader speaking through espeak-ng, are still listed.)
     fn is_system_noise(&self) -> bool {
-        self.prop("application.process.binary") == Some("sd_dummy")
+        let role = self.prop("media.role").unwrap_or_default();
+        let event_role = ["notification", "event", "alert"].iter().any(|r| role.eq_ignore_ascii_case(r));
+        let system_sound = ["media.filename", "media.name"]
+            .iter()
+            .any(|k| self.prop(k).is_some_and(|v| v.starts_with("/usr/share/sounds/")));
+        event_role
+            || system_sound
+            || self.prop("event.id").is_some()
+            || self.prop("application.process.binary") == Some("sd_dummy")
             || self.prop("application.name") == Some("speech-dispatcher-dummy")
     }
 
@@ -558,6 +573,33 @@ mod tests {
             ("application.name", "speech-dispatcher-espeak-ng"), ("application.process.binary", "sd_espeak-ng"),
         ], vec![1.0, 1.0]));
         assert!(g.streams().iter().any(|s| s.stream.app_name == "speech-dispatcher-espeak-ng"));
+    }
+
+    #[test]
+    fn event_sounds_are_not_apps() {
+        let stream = |id: u32, extra: &[(&str, &str)]| {
+            let mut p = vec![
+                ("node.name", "pw-play"), ("object.serial", "600"), ("media.class", "Stream/Output/Audio"),
+                ("application.name", "pw-play"),
+            ];
+            p.extend_from_slice(extra);
+            node(id, &p, vec![1.0, 1.0])
+        };
+        let mut g = sample();
+        // COSMIC's volume-change blip, as it plays it.
+        g.nodes.insert(93, stream(93, &[
+            ("media.role", "Notification"),
+            ("media.filename", "/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"),
+            ("media.name", "/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"),
+        ]));
+        // A system sound without a role, and a libcanberra event.
+        g.nodes.insert(94, stream(94, &[("media.name", "/usr/share/sounds/freedesktop/stereo/bell.oga"), ("media.role", "Music")]));
+        g.nodes.insert(95, stream(95, &[("event.id", "message-new-instant"), ("application.name", "Chat")]));
+        g.nodes.insert(96, stream(96, &[("media.role", "event")]));
+        assert!(g.streams().iter().all(|s| ![93, 94, 95, 96].contains(&s.node_id)), "{:?}", g.streams().iter().map(|s| s.node_id).collect::<Vec<_>>());
+        // Someone playing their own file with pw-play is still an app.
+        g.nodes.insert(97, stream(97, &[("media.name", "/home/me/Music/song.flac"), ("media.role", "Music")]));
+        assert!(g.streams().iter().any(|s| s.node_id == 97));
     }
 
     #[test]
