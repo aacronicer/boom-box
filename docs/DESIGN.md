@@ -76,6 +76,13 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 - **Lamps:** small round lamps; colour is never the only signal (text equivalents for connected/offline/playing/on).
 - **Focus:** 2 px `--accent` ring, always visible.
 
+## Phone remote
+
+- **Pairing screen** (not paired yet): the two camera steps, then a **SCAN QR** key (main key, red band) for a phone that already has Boom Box on its home screen: it opens the camera, reads the code from the photo and pairs without leaving the app.
+- **Link lost** strip: on touch screens it carries a **NEW CODE** key, for when the computer moved to another address.
+- **Install tip** (phones in a browser tab, until installed or dismissed): a display-glass strip, `PUT BOOM BOX ON YOUR HOME SCREEN`, with an INSTALL key where the browser offers one, otherwise where Add to Home Screen is on that phone; a ✕ key hides it for good.
+- Home-screen icon: the boom box mark, full-bleed PNG for iOS (180 px) and Android maskable (512 px).
+
 ## Dialogs
 
 Panels slide up from the bottom on phones and open centred on desktop, styled as a removable console module: black panel, chrome edge, legend on top. The device picker is a **speaker selector** of latching keys; the pairing sheet shows the QR on a paper label and the link in the display.

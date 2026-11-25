@@ -21,6 +21,15 @@ for x86_64 and ARM64 (aarch64):
 
 Packages are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
 
+## Phone remote
+
+On the computer press **Pair phone**, then point the phone's camera at the QR code
+and open the link. To keep Boom Box on the phone, use the browser's **Add to Home
+Screen** (the app shows where it is). Next time, open Boom Box from the home
+screen and press **Scan QR** to pair with a new code, or switch computers,
+without leaving the app. Phone and computer must be on the same network, and
+the computer's firewall must allow TCP port 47800 from it.
+
 ## Run the desktop app (Linux)
 
 ```sh

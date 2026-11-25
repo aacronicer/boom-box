@@ -7,6 +7,7 @@ import type { Command } from "@boombox/protocol";
 import { useApp } from "../store";
 import { CommandError, Connection, socketUrl } from "./connection";
 import { SILENT, setLevels, wantLevels } from "./levels";
+import type { ScanTarget } from "./scan";
 import {
   clearToken,
   guessDeviceName,
@@ -112,6 +113,45 @@ function syncLevelWatch(): void {
   if (!on) setLevels(SILENT);
 }
 
+/**
+ * Swaps a one-time code for a token and keeps it. Returns the token, or null
+ * (the failure is shown on the pairing screen, or as a toast if this phone was
+ * already paired and can carry on).
+ */
+async function pairWithCode(code: string): Promise<string | null> {
+  const store = useApp.getState();
+  store.setPairingIn({ phase: "working" });
+  try {
+    const result = await pair(code, guessDeviceName(navigator.userAgent));
+    saveToken(result.token);
+    saveServerName(result.server_name);
+    useApp.getState().setPairingIn({ phase: "idle" });
+    return result.token;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Pairing failed.";
+    useApp.getState().setPairingIn({ phase: "failed", message });
+    if (readToken()) useApp.getState().toast("warning", message);
+    return null;
+  }
+}
+
+/**
+ * A pairing QR scanned inside the app: pair in place when it comes from this
+ * computer; otherwise open the other computer's address (which pairs there).
+ */
+export async function pairFromScan(target: ScanTarget): Promise<void> {
+  if (target.kind === "elsewhere") {
+    useApp.getState().toast("info", `Opening Boom Box on ${target.host}…`);
+    window.location.assign(target.url);
+    return;
+  }
+  const token = await pairWithCode(target.code);
+  if (token) {
+    useApp.getState().toast("info", "Paired. This phone controls Boom Box now.");
+    connect(token);
+  }
+}
+
 /** Figures out the token (fragment, pairing code or storage) and connects. */
 export async function boot(): Promise<void> {
   const store = useApp.getState();
@@ -132,19 +172,7 @@ export async function boot(): Promise<void> {
   const code = pairingCode(window.location);
   if (code) {
     store.setStatus("unpaired");
-    store.setPairingIn({ phase: "working" });
-    try {
-      const result = await pair(code, guessDeviceName(navigator.userAgent));
-      token = result.token;
-      saveToken(result.token);
-      saveServerName(result.server_name);
-      useApp.getState().setPairingIn({ phase: "idle" });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Pairing failed.";
-      useApp.getState().setPairingIn({ phase: "failed", message });
-      // Already paired from an earlier visit: keep going, just say so.
-      if (token ?? readToken()) useApp.getState().toast("warning", message);
-    }
+    token = (await pairWithCode(code)) ?? token;
     history.replaceState(null, "", "/");
   }
 

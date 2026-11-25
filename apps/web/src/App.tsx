@@ -21,11 +21,13 @@ import { useShallow } from "zustand/react/shallow";
 
 import { BoomboxShell, Panel, VuMeters } from "./components/Boombox";
 import { DeviceCard } from "./components/DeviceCard";
+import { InstallHint } from "./components/InstallHint";
 import { DevicePicker } from "./components/DevicePicker";
 import { Header } from "./components/Header";
 import { NotPaired } from "./components/NotPaired";
 import { PairingModal } from "./components/PairingModal";
 import { SavedRoutes } from "./components/SavedRoutes";
+import { ScanKey } from "./components/ScanKey";
 import { StreamCard, StreamPreview } from "./components/StreamCard";
 import { Toasts } from "./components/Toasts";
 import { UpdateBanner } from "./components/UpdateBanner";
@@ -109,6 +111,7 @@ function Dashboard() {
   const dragged = dragId ? streams.find((s) => s.id === dragId) : undefined;
   const stale = hasSnapshot && status !== "online";
   const live = status === "online" && streams.some((s) => s.media?.state === "playing");
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
   return (
     <DndContext
@@ -127,12 +130,16 @@ function Dashboard() {
       <BoomboxShell top={<Header />}>
         <main className={`flex min-w-0 flex-col gap-5 transition-opacity ${stale ? "opacity-60" : ""}`} aria-busy={!hasSnapshot}>
           {stale && (
-            <p className="vfd-glass flex items-center gap-2.5 px-3 py-2.5 text-[13px]" role="status">
+            <div className="vfd-glass flex flex-wrap items-center gap-2.5 px-3 py-2.5 text-[13px]" role="status">
               <span className="lamp lamp-off lamp-blink" aria-hidden="true" />
               <span className="vfd tracking-[0.06em] uppercase">Link lost</span>
-              <span className="text-ink-2">Reconnecting to your computer…</span>
-            </p>
+              <span className="min-w-0 flex-1 text-ink-2">Reconnecting to your computer…</span>
+              {/* On a phone: the computer may have a new address; its new QR fixes that. */}
+              {touch && <ScanKey label="New code" className="-my-1" />}
+            </div>
           )}
+
+          <InstallHint />
 
           <VuMeters live={live} />
 

@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "boombox-api"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "boombox-backend-linux"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "boombox-core"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "rusqlite",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "boombox-desktop"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "boomboxd",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "boomboxd"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "boombox-api",

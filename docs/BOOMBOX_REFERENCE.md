@@ -341,7 +341,7 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 - [ ] Where the code lives: repo name decided as **`boom-box`** under the personal account; still open: whether to secure a domain
 - [ ] Product name for the future hardware device
 - [ ] Licensing boundary for network receivers (proposed 2026-11-24, awaiting decision): open core = local devices, OS network speakers (AirPlay etc.) and one Boom Box receiver at a time (phone as speaker); pro = synchronised multi-room across several receivers, room groups, fleet management.
-- [ ] Installable PWA needs HTTPS: service workers only run in a secure context, so over `http://<lan-ip>` the phone gets a live web page but not an installable PWA. Options: self-signed cert + trust step, a local CA, or a relay-provided HTTPS URL (phase 4).
+- [ ] Installable PWA needs HTTPS: service workers only run in a secure context, so over `http://<lan-ip>` the phone gets a live web page but not an installable PWA. Options: self-signed cert + trust step, a local CA, or a relay-provided HTTPS URL (phase 4). *Interim (2026-11-25):* on the LAN's http the remote is added with the browser's Add to Home Screen (full-screen on iOS, a shortcut on Android); an install tip says where that is, or shows an INSTALL key where the browser offers one. Live camera access also needs https, so the installed app scans a pairing QR with **SCAN QR**: a file input with `capture` opens the camera, the photo is decoded in the page (BarcodeDetector if present, else jsQR, loaded on demand); a code from this computer pairs in place, one from another address opens it there. `public/sw.js` (network-first app shell) registers only on non-loopback https, e.g. Tailscale Serve, never in the desktop window.
 
 **Risks**
 

@@ -14,6 +14,8 @@ import { App } from "./App";
 import "./index.css";
 import { boot } from "./lib/client";
 import { installDecorPause } from "./lib/decor";
+import { captureInstallPrompt } from "./lib/install";
+import { registerServiceWorker } from "./lib/sw";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");
@@ -24,5 +26,7 @@ createRoot(root).render(
   </StrictMode>,
 );
 
+captureInstallPrompt();
 installDecorPause();
+registerServiceWorker();
 void boot();

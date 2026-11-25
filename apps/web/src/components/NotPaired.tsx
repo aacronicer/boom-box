@@ -5,6 +5,7 @@
 import { useApp } from "../store";
 import { Badge, BoomboxShell, Dial, Panel, VuMeters } from "./Boombox";
 import { DialReadout } from "./Header";
+import { ScanKey } from "./ScanKey";
 
 const STEPS = [
   "On your computer, open Boom Box and press Pair phone.",
@@ -59,6 +60,14 @@ export function NotPaired() {
                     </li>
                   ))}
                 </ol>
+
+                {/* Already have Boom Box on the home screen? Scan from here, no browser trip. */}
+                <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-rule pt-4">
+                  <ScanKey className="key-main" />
+                  <p className="min-w-[12rem] flex-1 text-[13px] leading-snug text-ink-2">
+                    Using the Boom Box app on this phone? Press Scan QR and take a photo of the code.
+                  </p>
+                </div>
 
                 <p className="mt-4 text-[13px] text-ink-2">
                   Were you paired before? The computer may have removed this phone. Scan a new code to reconnect.
