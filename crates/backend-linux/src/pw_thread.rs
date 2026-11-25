@@ -43,8 +43,9 @@ use crate::graph::{
     Graph, INTERNAL_PROP, Latency, LinkEntry, MEDIA_CLASS_PLAYBACK, MEDIA_CLASS_SINK, NodeEntry,
     Props, group_name,
 };
+use crate::meter::Meters;
 use crate::pw_module::Module;
-use boombox_core::model::DeviceId;
+use boombox_core::model::{DeviceId, Levels};
 
 /// Where a stream should play.
 #[derive(Debug)]
@@ -63,6 +64,11 @@ pub enum Cmd {
     SetTarget { stream_node: u32, target: Target },
     /// Set every channel of a node to the same linear volume.
     SetVolume { node: u32, channels: usize, linear: f32 },
+    /// Start or stop the level meters (see [`crate::meter`]).
+    Metering(bool),
+    /// The busy sinks changed: open/close meters to match. Sent by the thread
+    /// to itself, so it runs outside any other callback.
+    SyncMeters,
     Quit,
 }
 
@@ -74,12 +80,14 @@ pub struct PwThread {
 /// (after the first core sync round trip), or with the connection error.
 pub fn spawn(
     graph_tx: watch::Sender<Graph>,
+    levels_tx: watch::Sender<Levels>,
     ready: oneshot::Sender<Result<(), String>>,
 ) -> std::io::Result<PwThread> {
     let (cmd, cmd_rx) = pw::channel::channel::<Cmd>();
+    let self_cmd = cmd.clone();
     std::thread::Builder::new().name("boombox-pipewire".into()).spawn(move || {
         let ready = Rc::new(RefCell::new(Some(ready)));
-        if let Err(e) = run(cmd_rx, graph_tx, ready.clone()) {
+        if let Err(e) = run(cmd_rx, self_cmd, graph_tx, levels_tx, ready.clone()) {
             warn!("PipeWire thread failed: {e}");
             if let Some(tx) = ready.borrow_mut().take() {
                 let _ = tx.send(Err(e.to_string()));
@@ -112,6 +120,10 @@ struct State {
     raop_discover: Option<Module>,
     /// Set once the initial sync completed; before that we don't publish.
     initialized: bool,
+    /// Level meters for the VU needles.
+    meters: Option<Meters>,
+    /// This thread's own command channel, for work deferred out of callbacks.
+    self_cmd: Option<pw::channel::Sender<Cmd>>,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -132,6 +144,20 @@ fn publish(state: &Shared, tx: &watch::Sender<Graph>) {
                 true
             }
         });
+        // Apps moved between outputs: the meters follow (outside this callback).
+        if let (Some(meters), Some(cmd)) = (&st.meters, &st.self_cmd) {
+            if meters.needs_sync(&st.graph.busy_sinks()) {
+                let _ = cmd.send(Cmd::SyncMeters);
+            }
+        }
+    }
+}
+
+fn sync_meters(state: &Shared, core: &pw::core::CoreRc) {
+    let mut st = state.borrow_mut();
+    let busy = st.graph.busy_sinks();
+    if let Some(meters) = st.meters.as_mut() {
+        meters.sync(core, &busy);
     }
 }
 
@@ -295,7 +321,9 @@ fn parse_default_sink(value: &str) -> Option<String> {
 
 fn run(
     cmd_rx: pw::channel::Receiver<Cmd>,
+    self_cmd: pw::channel::Sender<Cmd>,
     graph_tx: watch::Sender<Graph>,
+    levels_tx: watch::Sender<Levels>,
     ready: Rc<RefCell<Option<oneshot::Sender<Result<(), String>>>>>,
 ) -> Result<(), pw::Error> {
     pw::init();
@@ -303,7 +331,11 @@ fn run(
     let context = pw::context::ContextRc::new(&main_loop, None)?;
     let core = context.connect_rc(None)?;
     let registry = core.get_registry_rc()?;
-    let state: Shared = Rc::new(RefCell::new(State::default()));
+    let state: Shared = Rc::new(RefCell::new(State {
+        meters: Some(Meters::new(levels_tx)),
+        self_cmd: Some(self_cmd),
+        ..State::default()
+    }));
     let graph_tx = Rc::new(graph_tx);
 
     // ---- registry: objects appearing and disappearing ----
@@ -549,6 +581,7 @@ fn run(
     let st = state.clone();
     let tx = graph_tx.clone();
     let ctx = context.clone();
+    let meter_core = core.clone();
     let _cmd_receiver = cmd_rx.attach(main_loop.loop_(), move |cmd| {
         debug!(?cmd, "PipeWire command");
         match cmd {
@@ -619,6 +652,13 @@ fn run(
                     None => warn!("could not serialize volume pod"),
                 }
             }
+            Cmd::Metering(on) => {
+                if let Some(meters) = st.borrow_mut().meters.as_mut() {
+                    meters.set_on(on);
+                }
+                sync_meters(&st, &meter_core);
+            }
+            Cmd::SyncMeters => sync_meters(&st, &meter_core),
             Cmd::Quit => {
                 if let Some(ml) = main_loop_weak.upgrade() {
                     ml.quit();

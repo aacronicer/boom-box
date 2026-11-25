@@ -6,6 +6,7 @@ import type { Command } from "@boombox/protocol";
 
 import { useApp } from "../store";
 import { CommandError, Connection, socketUrl } from "./connection";
+import { SILENT, setLevels, wantLevels } from "./levels";
 import {
   clearToken,
   guessDeviceName,
@@ -53,11 +54,17 @@ function connect(token: string): void {
     url: socketUrl(window.location),
     token,
     onEvent: (event) => {
+      // Levels go straight to the meters, never through the store.
+      if (event.type === "levels") return setLevels(event);
       if (event.type === "welcome") saveServerName(event.server_name);
       useApp.getState().dispatch(event);
       if (event.type === "snapshot") openPendingPairing();
     },
-    onStatus: (status) => useApp.getState().setStatus(status),
+    onStatus: (status) => {
+      useApp.getState().setStatus(status);
+      if (status === "online") syncLevelWatch();
+      else setLevels(SILENT);
+    },
     onAuthFailed: () => {
       clearToken();
       useApp.getState().resetCore();
@@ -98,10 +105,18 @@ function wake(): void {
   if (document.visibilityState === "visible") connection?.retryNow();
 }
 
+/** Levels flow only while the meters are on screen (window shown, phone awake). */
+function syncLevelWatch(): void {
+  const on = wantLevels(document);
+  connection?.post({ type: "watch_levels", on });
+  if (!on) setLevels(SILENT);
+}
+
 /** Figures out the token (fragment, pairing code or storage) and connects. */
 export async function boot(): Promise<void> {
   const store = useApp.getState();
   document.addEventListener("visibilitychange", wake);
+  document.addEventListener("visibilitychange", syncLevelWatch);
   window.addEventListener("online", wake);
   window.addEventListener("hashchange", onHashChange);
 

@@ -8,14 +8,15 @@
 //! disconnects, keeps playing on the rest, and gets the member back when it
 //! reconnects.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 use crate::backend::{AudioBackend, BackendError, BackendEvent, BackendResult};
 use crate::model::{
-    Device, DeviceId, DeviceKind, MediaAction, MediaInfo, PlaybackState, Stream, StreamId,
+    Device, DeviceId, DeviceKind, Levels, MediaAction, MediaInfo, PlaybackState, Stream, StreamId,
     clamp_level,
 };
 
@@ -35,8 +36,30 @@ impl MockState {
 }
 
 pub struct MockBackend {
-    state: Mutex<MockState>,
+    state: Arc<Mutex<MockState>>,
     events: broadcast::Sender<BackendEvent>,
+    levels: watch::Sender<Levels>,
+    /// The fake meter task while metering is on.
+    meter: Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+/// Something is audible: a stream on a device that isn't paused.
+fn audible(st: &MockState) -> bool {
+    st.streams.iter().any(|s| {
+        !s.device_ids.is_empty() && !s.muted && s.volume > 0 && s.media.as_ref().is_none_or(|m| m.state == PlaybackState::Playing)
+    })
+}
+
+/// Music-ish fake levels: a slow swell with a beat and a little jitter.
+fn fake_levels(t: f32, seed: &mut u32) -> Levels {
+    *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    let jitter = (*seed >> 24) as f32 / 255.0;
+    let beat = (t * std::f32::consts::TAU * 2.0).sin().max(0.0).powi(3);
+    let swell = 0.5 + 0.5 * (t * 0.45).sin();
+    let base = 66.0 + 10.0 * swell + 10.0 * beat;
+    let left = base + 4.0 * jitter;
+    let right = base + 4.0 * (1.0 - jitter) - 2.0;
+    Levels { left: left.clamp(0.0, 100.0) as u8, right: right.clamp(0.0, 100.0) as u8 }
 }
 
 impl Default for MockBackend {
@@ -66,7 +89,12 @@ pub fn device(id: &str, name: &str, kind: DeviceKind) -> Device {
 
 impl MockBackend {
     pub fn new() -> Self {
-        Self { state: Mutex::new(MockState::default()), events: broadcast::channel(256).0 }
+        Self {
+            state: Arc::new(Mutex::new(MockState::default())),
+            events: broadcast::channel(256).0,
+            levels: watch::channel(Levels::SILENT).0,
+            meter: Mutex::new(None),
+        }
     }
 
     /// Three devices and three playing apps, for `boomboxd --backend mock`.
@@ -293,4 +321,35 @@ impl AudioBackend for MockBackend {
             Ok(())
         })
     }
+
+    fn levels(&self) -> Option<watch::Receiver<Levels>> {
+        Some(self.levels.subscribe())
+    }
+
+    fn set_metering(&self, on: bool) {
+        let mut meter = self.meter.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(task) = meter.take() {
+            task.abort();
+        }
+        if !on {
+            self.levels.send_replace(Levels::SILENT);
+            return;
+        }
+        let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+        let (state, levels) = (self.state.clone(), self.levels.clone());
+        *meter = Some(rt.spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(50));
+            let (mut t, mut seed) = (0.0f32, 7u32);
+            loop {
+                tick.tick().await;
+                t += 0.05;
+                let on = audible(&state.lock().unwrap_or_else(|e| e.into_inner()));
+                levels.send_if_modified(|cur| {
+                    let next = if on { fake_levels(t, &mut seed) } else { Levels::SILENT };
+                    std::mem::replace(cur, next) != next
+                });
+            }
+        }));
+    }
+
 }

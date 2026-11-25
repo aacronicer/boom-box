@@ -2,7 +2,10 @@
 // The boom box itself: handle, case, speakers, VU meters, badge and dial.
 // Everything here is decoration (aria-hidden) except what the dial says.
 
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
+
+import { decorPaused } from "../lib/decor";
+import { needleAngle, subscribeLevels } from "../lib/levels";
 
 /** Chrome carry handle with two mounts, sitting on top of the case. */
 export function Handle() {
@@ -63,7 +66,7 @@ export function GrilleStrip() {
   return <div className="well grille h-10" aria-hidden="true" />;
 }
 
-/** An analogue VU meter. Decorative: the needle sways while something plays. */
+/** An analogue VU meter face. Decorative: the needle is drawn on top by `Meter`. */
 function VuMeter({ label }: { label: string }) {
   const ticks = [-48, -36, -24, -12, 0, 12, 24, 36, 48];
   return (
@@ -103,13 +106,30 @@ function VuMeter({ label }: { label: string }) {
   );
 }
 
-function Meter({ label, live }: { label: "L" | "R"; live: boolean }) {
+const reducedMotion = () =>
+  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * One VU meter. The needle follows the real output level of its side; it is
+ * moved directly (no React render) and stands still while decoration is paused.
+ */
+function Meter({ side }: { side: "left" | "right" }) {
+  const needle = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      subscribeLevels((levels) => {
+        const el = needle.current;
+        if (!el || decorPaused() || reducedMotion()) return;
+        el.style.transform = `rotate(${needleAngle(levels[side]).toFixed(1)}deg)`;
+      }),
+    [side],
+  );
   return (
     <div className="vfd-glass min-w-0 flex-1 p-1.5">
-      <div className={`relative ${live ? "is-live" : ""}`}>
-        <VuMeter label={label} />
-        {/* The needle is an HTML box so it animates on the compositor. Pivot at (60, 60) of 120 × 64. */}
-        <div className={`needle absolute bottom-[6.25%] left-[calc(50%-1px)] h-[72%] w-[2px] rounded-full bg-[#d2321a] ${label === "R" ? "needle-r" : ""}`} />
+      <div className="relative">
+        <VuMeter label={side === "left" ? "L" : "R"} />
+        {/* The needle is an HTML box so it moves on the compositor. Pivot at (60, 60) of 120 × 64. */}
+        <div ref={needle} className="needle absolute bottom-[6.25%] left-[calc(50%-1px)] h-[72%] w-[2px] rounded-full bg-[#d2321a]" />
         <div className="absolute bottom-[6.25%] left-1/2 size-[6.5%] -translate-x-1/2 translate-y-1/2 rounded-full bg-[#1a1a1a]" style={{ aspectRatio: "1" }} />
       </div>
     </div>
@@ -127,12 +147,12 @@ export function VuMeters({ live }: { live: boolean }) {
       <div className="lg:hidden">
         <Driver size="clamp(3.25rem, 15vw, 5.5rem)" />
       </div>
-      <Meter label="L" live={live} />
+      <Meter side="left" />
       <div className="hidden w-14 shrink-0 flex-col items-center gap-2 lg:flex">
         <span className={`lamp ${live ? "lamp-rec" : ""}`} />
         <span className="legend text-[10px] text-ink-2">Stereo</span>
       </div>
-      <Meter label="R" live={live} />
+      <Meter side="right" />
       <div className="lg:hidden">
         <Driver size="clamp(3.25rem, 15vw, 5.5rem)" />
       </div>

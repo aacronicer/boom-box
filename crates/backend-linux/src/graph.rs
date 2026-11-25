@@ -6,7 +6,7 @@
 //! libpipewire. The PipeWire thread keeps one [`Graph`] up to date and publishes
 //! clones of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use boombox_core::model::{AppId, Device, DeviceId, DeviceKind, Stream, StreamId};
 
@@ -102,9 +102,18 @@ impl NodeEntry {
             || self.prop("node.name").is_some_and(|n| n.starts_with(&format!("output.{GROUP_PREFIX}")))
     }
 
+    /// Streams that are part of the desktop, not an app anyone plays sound
+    /// with: speech-dispatcher's "dummy" output module keeps a silent stream
+    /// open as long as the speech service runs. (Its real voices, e.g. a screen
+    /// reader speaking through espeak-ng, are still listed.)
+    fn is_system_noise(&self) -> bool {
+        self.prop("application.process.binary") == Some("sd_dummy")
+            || self.prop("application.name") == Some("speech-dispatcher-dummy")
+    }
+
     /// An app's playback stream.
     pub fn is_playback(&self) -> bool {
-        self.media_class() == Some(MEDIA_CLASS_PLAYBACK) && !self.is_internal()
+        self.media_class() == Some(MEDIA_CLASS_PLAYBACK) && !self.is_internal() && !self.is_system_noise()
     }
 
     pub fn channels(&self) -> usize {
@@ -171,6 +180,18 @@ impl Graph {
     }
 
     /// The sink node for a device id (`node.name`).
+    /// `node.name`s of the sinks app streams are linked to right now (a group
+    /// sink counts as one): what the VU meters listen to.
+    pub fn busy_sinks(&self) -> BTreeSet<String> {
+        self.links
+            .values()
+            .filter(|l| self.nodes.get(&l.output_node).is_some_and(NodeEntry::is_playback))
+            .filter_map(|l| self.nodes.get(&l.input_node))
+            .filter(|n| n.is_any_sink())
+            .filter_map(|n| n.prop("node.name").map(str::to_owned))
+            .collect()
+    }
+
     pub fn sink(&self, id: &DeviceId) -> Option<&NodeEntry> {
         self.nodes.values().find(|n| n.is_sink() && n.prop("node.name") == Some(id.as_str()))
     }
@@ -517,6 +538,37 @@ mod tests {
         g.links.insert(201, LinkEntry { output_node: 67, input_node: 82 });
         g.default_sink = Some("bluez_output.8E_5A_19_1F_A5_4B.1".into());
         g
+    }
+
+    #[test]
+    fn speech_dispatcher_dummy_is_not_an_app() {
+        let mut g = sample();
+        // As seen on the dev machine: always open, always silent.
+        g.nodes.insert(91, node(91, &[
+            ("node.name", "speech-dispatcher-dummy"), ("object.serial", "500"), ("media.class", "Stream/Output/Audio"),
+            ("application.name", "speech-dispatcher-dummy"), ("application.process.binary", "sd_dummy"),
+            ("media.name", "playback"),
+        ], vec![1.0, 1.0]));
+        g.links.insert(210, LinkEntry { output_node: 91, input_node: 45 });
+        assert!(g.streams().iter().all(|s| s.stream.app_name != "speech-dispatcher-dummy"));
+        assert!(!g.busy_sinks().contains("alsa_output.pci-0000_00_1f.3.analog-stereo"), "nothing to meter there");
+        // A real voice from the same service is still an app.
+        g.nodes.insert(92, node(92, &[
+            ("node.name", "speech-dispatcher-espeak-ng"), ("object.serial", "501"), ("media.class", "Stream/Output/Audio"),
+            ("application.name", "speech-dispatcher-espeak-ng"), ("application.process.binary", "sd_espeak-ng"),
+        ], vec![1.0, 1.0]));
+        assert!(g.streams().iter().any(|s| s.stream.app_name == "speech-dispatcher-espeak-ng"));
+    }
+
+    #[test]
+    fn busy_sinks_are_where_apps_play() {
+        let g = sample();
+        assert_eq!(g.busy_sinks(), BTreeSet::from(["bluez_output.8E_5A_19_1F_A5_4B.1".to_owned()]));
+        // A group counts once, as the group sink, not its members.
+        let g = with_group(sample());
+        let busy = g.busy_sinks();
+        assert_eq!(busy.len(), 2);
+        assert!(busy.iter().any(|s| s.starts_with(GROUP_PREFIX)));
     }
 
     #[test]

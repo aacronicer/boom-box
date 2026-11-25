@@ -5,9 +5,9 @@
 //! never touches OS APIs directly.
 
 use async_trait::async_trait;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
-use crate::model::{Device, DeviceId, MediaAction, Stream, StreamId};
+use crate::model::{Device, DeviceId, Levels, MediaAction, Stream, StreamId};
 
 /// Something changed in the OS audio graph or in a media session.
 ///
@@ -77,4 +77,15 @@ pub trait AudioBackend: Send + Sync + 'static {
     /// Media control for the app behind the stream. Returns
     /// [`BackendError::Unsupported`] if the app has no media session.
     async fn media(&self, stream: &StreamId, action: MediaAction) -> BackendResult<()>;
+
+    /// Live output levels of everything playing (the VU meters), updated about
+    /// 20 times a second while metering is on, [`Levels::SILENT`] otherwise.
+    /// `None` if this backend can't measure levels.
+    fn levels(&self) -> Option<watch::Receiver<Levels>> {
+        None
+    }
+
+    /// Start or stop measuring levels. Metering costs a little CPU (a capture
+    /// per busy output), so the engine turns it on only while a client watches.
+    fn set_metering(&self, _on: bool) {}
 }

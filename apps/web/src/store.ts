@@ -211,6 +211,10 @@ export function applyEvent(state: CoreState, event: Event, now: number = Date.no
       // Settled by the connection's promise.
       return state;
 
+    case "levels":
+      // Handled by lib/levels (the VU needles), outside the store.
+      return state;
+
     case "error":
       // Errors for tagged commands reject that command's promise and the
       // caller shows them. Untagged errors have nobody waiting, so toast.

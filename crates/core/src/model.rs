@@ -168,6 +168,37 @@ pub enum MediaAction {
     Previous,
 }
 
+/// How loud everything playing is right now, per side: 0 = silence (−60 dBFS
+/// or quieter), 100 = full scale (0 dBFS), linear in dB in between. RMS over
+/// ~50 ms, the way an analogue VU meter averages. Drives the VU needles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Levels {
+    pub left: u8,
+    pub right: u8,
+}
+
+/// The floor of the [`Levels`] scale.
+pub const LEVELS_FLOOR_DB: f32 = -60.0;
+
+impl Levels {
+    pub const SILENT: Levels = Levels { left: 0, right: 0 };
+
+    /// From linear RMS amplitudes (1.0 = full scale).
+    pub fn from_rms(left: f32, right: f32) -> Levels {
+        Levels { left: level_from_rms(left), right: level_from_rms(right) }
+    }
+}
+
+/// Linear RMS amplitude → 0–100 on the [`Levels`] scale.
+pub fn level_from_rms(rms: f32) -> u8 {
+    if !rms.is_finite() || rms <= 0.0 {
+        return 0;
+    }
+    let db = 20.0 * rms.log10();
+    (((db - LEVELS_FLOOR_DB) / -LEVELS_FLOOR_DB) * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
 /// Sorted, without duplicates: the canonical form of a device set.
 pub fn normalize_devices(mut ids: Vec<DeviceId>) -> Vec<DeviceId> {
     ids.sort();
@@ -179,6 +210,22 @@ pub fn normalize_devices(mut ids: Vec<DeviceId>) -> Vec<DeviceId> {
 /// Linux backend's multi-device group sinks), never real devices: backends
 /// don't report them, and the engine never remembers them.
 pub const INTERNAL_DEVICE_PREFIX: &str = "boombox.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_are_linear_in_db() {
+        assert_eq!(level_from_rms(0.0), 0);
+        assert_eq!(level_from_rms(f32::NAN), 0);
+        assert_eq!(level_from_rms(1.0), 100);
+        assert_eq!(level_from_rms(2.0), 100, "clipping stays at the top");
+        assert_eq!(level_from_rms(0.001), 0, "-60 dBFS is the floor");
+        assert_eq!(level_from_rms(0.1), 67, "-20 dBFS");
+        assert_eq!(level_from_rms(0.5), 90, "-6 dBFS");
+    }
+}
 
 /// Clamps a volume level to 0–100.
 pub fn clamp_level(level: u8) -> u8 {

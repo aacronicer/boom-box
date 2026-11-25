@@ -16,10 +16,10 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::model::{AppId, Device, DeviceId, MediaAction, MediaInfo, SavedRoute, Stream, StreamId};
+use crate::model::{AppId, Device, DeviceId, Levels, MediaAction, MediaInfo, SavedRoute, Stream, StreamId};
 
 /// Bumped on every breaking protocol change.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// A message from a client to the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -61,6 +61,9 @@ pub enum Command {
     SetFallback { device_id: Option<DeviceId> },
     /// Ask for a pairing QR code for a new phone. Answered with [`Event::Pairing`].
     CreatePairing {},
+    /// Start (`true`) or stop receiving [`Event::Levels`] on this connection.
+    /// Off by default; a client turns it on while its meters are on screen.
+    WatchLevels { on: bool },
 }
 
 /// What a volume change applies to.
@@ -121,6 +124,9 @@ pub enum Event {
     FallbackChanged { device_id: Option<DeviceId> },
     /// Toast text, e.g. a fallback move or an offline device.
     Notice { level: NoticeLevel, text: String },
+    /// Output levels for the VU meters, ~20 per second while something plays,
+    /// sent only to clients that sent `watch_levels {on: true}`.
+    Levels(Levels),
     /// Answer to `create_pairing`, sent only to the requesting client.
     Pairing { url: String, expires_in_secs: u32, qr_svg: String },
     Ack { req_id: u32 },
@@ -151,6 +157,9 @@ mod tests {
 
         let req: Request = serde_json::from_str(r#"{"type":"create_pairing"}"#).unwrap();
         assert_eq!(req.command, Command::CreatePairing {});
+
+        let req: Request = serde_json::from_str(r#"{"type":"watch_levels","on":true}"#).unwrap();
+        assert_eq!(req.command, Command::WatchLevels { on: true });
     }
 
     #[test]
@@ -164,6 +173,8 @@ mod tests {
             serde_json::to_string(&ev).unwrap(),
             r#"{"type":"route_changed","stream_id":"42","device_ids":["alsa_output.pci"],"volume":70}"#
         );
+        let ev = Event::Levels(Levels { left: 70, right: 64 });
+        assert_eq!(serde_json::to_string(&ev).unwrap(), r#"{"type":"levels","left":70,"right":64}"#);
         let ev = Event::Snapshot(Snapshot {
             devices: vec![],
             streams: vec![],

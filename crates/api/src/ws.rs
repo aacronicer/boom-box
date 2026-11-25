@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket};
+use boombox_core::engine::LevelWatch;
 use boombox_core::protocol::{Command, Event, PROTOCOL_VERSION, Request};
 use futures::stream::{SplitSink, SplitStream};
 use futures::{SinkExt, StreamExt};
@@ -207,6 +208,8 @@ async fn serve(
     let mut ping = interval_at(Instant::now() + PING_INTERVAL, PING_INTERVAL);
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last_heard = Instant::now();
+    // Output levels for the VU meters, only while the client asks for them.
+    let mut levels: Option<LevelWatch> = None;
 
     loop {
         tokio::select! {
@@ -222,7 +225,7 @@ async fn serve(
                 };
                 last_heard = Instant::now();
                 match msg {
-                    Message::Text(text) => handle_text(api, sink, &text).await?,
+                    Message::Text(text) => handle_text(api, sink, &text, &mut levels).await?,
                     Message::Binary(_) => {
                         send_error(sink, None, "binary messages are not supported").await?;
                     }
@@ -240,6 +243,11 @@ async fn serve(
                 }
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
+            level = next_levels(&mut levels) => match level {
+                Some(level) => send_event(sink, &Event::Levels(level)).await?,
+                // The backend stopped metering for good.
+                None => levels = None,
+            },
             _ = ping.tick() => {
                 if last_heard.elapsed() > IDLE_TIMEOUT {
                     debug!("client stopped answering pings");
@@ -251,13 +259,34 @@ async fn serve(
     }
 }
 
-async fn handle_text(api: &ApiServer, sink: &mut Sink, text: &str) -> Result<(), Disconnected> {
+/// The next level change, or never if this client isn't watching levels.
+async fn next_levels(levels: &mut Option<LevelWatch>) -> Option<boombox_core::model::Levels> {
+    match levels {
+        Some(watch) => watch.changed().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn handle_text(
+    api: &ApiServer,
+    sink: &mut Sink,
+    text: &str,
+    levels: &mut Option<LevelWatch>,
+) -> Result<(), Disconnected> {
     let Request { req_id, command } = match parse_request(text) {
         Ok(request) => request,
         Err((req_id, message)) => return send_error(sink, req_id, message).await,
     };
     match command {
         Command::Auth { .. } => send_error(sink, req_id, "already authenticated").await,
+        Command::WatchLevels { on } => {
+            // Off drops the watch; a backend without metering just never sends levels.
+            *levels = if on { levels.take().or_else(|| api.inner.engine.watch_levels()) } else { None };
+            match req_id {
+                Some(req_id) => send_event(sink, &Event::Ack { req_id }).await,
+                None => Ok(()),
+            }
+        }
         Command::CreatePairing {} => match api.create_pairing_for_bound_port() {
             Ok(p) => {
                 let event = Event::Pairing {

@@ -4,7 +4,6 @@
 
 import { requestPairing } from "../lib/client";
 import type { ConnectionStatus } from "../lib/connection";
-import { useFx } from "../lib/decor";
 import { useApp } from "../store";
 import { Badge, Dial } from "./Boombox";
 import { QrIcon } from "./Icons";
@@ -31,24 +30,12 @@ export function DialReadout({ status, name }: { status: ConnectionStatus; name: 
 export function Header() {
   const status = useApp((s) => s.status);
   const serverName = useApp((s) => s.serverName);
-  const [fx, setFx] = useFx();
 
   return (
     <header className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <h1 className="sr-only">Boom Box</h1>
       <Badge />
       <div className="flex items-center gap-2 justify-self-end sm:order-last">
-        <button
-          type="button"
-          aria-pressed={fx}
-          onClick={() => setFx(!fx)}
-          className="key px-3"
-          title={fx ? "Animation on: reels and needles keep moving (uses more CPU)" : "Animation off: turn on moving reels and needles (uses more CPU)"}
-        >
-          <span className={`lamp ${fx ? "lamp-vfd" : ""}`} aria-hidden="true" />
-          FX
-          <span className="sr-only"> (continuous animation)</span>
-        </button>
         <button type="button" onClick={requestPairing} disabled={status !== "online"} className="key">
           <QrIcon size={18} />
           Pair<span className="hidden min-[400px]:inline"> phone</span>

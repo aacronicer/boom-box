@@ -169,7 +169,7 @@ The core watches devices and apps, keeps a routing table and enforces it through
 
 ## Protocol
 
-All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **3** (v2: routes target a set of devices; v3: `network` device kind, `Device.bluetooth_adapter`, `Device.latency_ms`). Clients compare `welcome.protocol_version` with their own and ask the user to restart on a mismatch.
+All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **4** (v2: routes target a set of devices; v3: `network` device kind, `Device.bluetooth_adapter`, `Device.latency_ms`; v4: `watch_levels` / `levels` for the VU meters). Clients compare `welcome.protocol_version` with their own and ask the user to restart on a mismatch.
 
 **Discovery.** The core advertises an mDNS service (`_boombox._tcp`) with the machine name and API port, TXT records `version` (app version) and `proto` (protocol version). Not advertised when bound to loopback.
 
@@ -207,6 +207,7 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `media` | `stream_id`, `action`: `play`, `pause`, `play_pause`, `next`, `previous` |
 | `set_fallback` | `device_id` or `null` (OS default) |
 | `create_pairing` | — (answered with `pairing`) |
+| `watch_levels` | `on` (bool). Start/stop receiving `levels` on this connection; off by default. The web UI turns it on while its window is visible |
 | `play_media` | `source` (file or URL), `device_id` *(phase 3, not yet defined)* |
 | `apply_profile` / `save_profile` | `profile_id` / `name` *(phase 3, not yet defined)* |
 
@@ -227,6 +228,7 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `fallback_changed` | `device_id` or `null` |
 | `notice` | `level` (`info`/`warning`/`error`), `text`: toast, e.g. a fallback move or an offline device |
 | `pairing` | `url`, `expires_in_secs`, `qr_svg` (only to the requester) |
+| `levels` | `left`, `right`: 0–100, RMS over ~50 ms, linear in dB from −60 dBFS (0) to 0 dBFS (100). ~20 per second while something plays, only to clients that sent `watch_levels {on: true}`. Linux: a passive capture of each busy output's monitor while anyone watches; the loudest output wins |
 | `ack` / `error` | `req_id` / `req_id`, `message` (only to the requester) |
 
 **Model notes.** A saved route is per app (`app_id → device_ids`, optional volume); routing one stream moves every live stream of that app. With several devices the app plays on all of them in sync; if one disconnects it keeps playing on the rest, if all do it goes to the fallback, and members rejoin when they reconnect. Device ids are stable across reconnects (Linux: PipeWire `node.name`); stream ids only live as long as the stream.

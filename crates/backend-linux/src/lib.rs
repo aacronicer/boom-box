@@ -12,6 +12,8 @@ pub mod diff;
 pub mod graph;
 pub mod mpris;
 #[cfg(feature = "pipewire")]
+mod meter;
+#[cfg(feature = "pipewire")]
 mod pipewire_backend;
 #[cfg(feature = "pipewire")]
 mod pw_module;

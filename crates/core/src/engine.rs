@@ -15,12 +15,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use tracing::{debug, info, warn};
 
 use crate::backend::{AudioBackend, BackendError, BackendEvent};
 use crate::model::{
-    AppId, Device, DeviceId, INTERNAL_DEVICE_PREFIX, MediaAction, SavedRoute, Stream, StreamId, clamp_level,
+    AppId, Device, DeviceId, INTERNAL_DEVICE_PREFIX, Levels, MediaAction, SavedRoute, Stream, StreamId, clamp_level,
     normalize_devices,
 };
 use crate::protocol::{Command, Event, NoticeLevel, Snapshot, VolumeTarget};
@@ -138,9 +138,37 @@ enum Action {
 
 struct Inner {
     backend: Arc<dyn AudioBackend>,
+    /// Clients currently watching levels; metering runs while this is > 0.
+    level_watchers: Mutex<usize>,
     store: Arc<Store>,
     state: Mutex<State>,
     events: broadcast::Sender<Event>,
+}
+
+/// One client's subscription to output levels; dropping it stops metering
+/// once nobody else watches.
+pub struct LevelWatch {
+    inner: Arc<Inner>,
+    rx: watch::Receiver<Levels>,
+}
+
+impl LevelWatch {
+    /// Waits for the next change. Returns `None` if the backend stopped.
+    pub async fn changed(&mut self) -> Option<Levels> {
+        self.rx.changed().await.ok()?;
+        Some(*self.rx.borrow_and_update())
+    }
+}
+
+impl Drop for LevelWatch {
+    fn drop(&mut self) {
+        let mut n = self.inner.level_watchers.lock().unwrap_or_else(|e| e.into_inner());
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            debug!("level metering off");
+            self.inner.backend.set_metering(false);
+        }
+    }
 }
 
 /// Cheap-to-clone handle to the running engine.
@@ -158,6 +186,7 @@ impl Engine {
         let engine = Engine {
             inner: Arc::new(Inner {
                 backend,
+                level_watchers: Mutex::new(0),
                 store,
                 state: Mutex::new(State::default()),
                 events,
@@ -219,6 +248,19 @@ impl Engine {
 
     pub fn snapshot(&self) -> Snapshot {
         self.state().snapshot()
+    }
+
+    /// Start watching output levels. Metering runs while at least one
+    /// [`LevelWatch`] is alive. `None` if the backend can't measure levels.
+    pub fn watch_levels(&self) -> Option<LevelWatch> {
+        let rx = self.inner.backend.levels()?;
+        let mut n = self.inner.level_watchers.lock().unwrap_or_else(|e| e.into_inner());
+        *n += 1;
+        if *n == 1 {
+            debug!("level metering on");
+            self.inner.backend.set_metering(true);
+        }
+        Some(LevelWatch { inner: self.inner.clone(), rx })
     }
 
     /// Broadcast a toast to every client.
@@ -568,6 +610,7 @@ impl Engine {
         match command {
             Command::Auth { .. } => Err(EngineError::NotEngineCommand("auth")),
             Command::CreatePairing {} => Err(EngineError::NotEngineCommand("create_pairing")),
+            Command::WatchLevels { .. } => Err(EngineError::NotEngineCommand("watch_levels")),
             Command::Route { stream_id, device_ids } => self.route(&stream_id, &device_ids).await,
             Command::Unroute { stream_id } => self.unroute(&stream_id).await,
             Command::ForgetRoute { app_id } => self.forget_route(&app_id),

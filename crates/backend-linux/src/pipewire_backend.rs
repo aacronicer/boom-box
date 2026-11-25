@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use boombox_core::backend::{AudioBackend, BackendError, BackendEvent, BackendResult};
-use boombox_core::model::{Device, DeviceId, MediaAction, MediaInfo, Stream, StreamId};
+use boombox_core::model::{Device, DeviceId, Levels, MediaAction, MediaInfo, Stream, StreamId};
 use tokio::sync::{broadcast, oneshot, watch};
 use tracing::{info, warn};
 
@@ -32,6 +32,7 @@ pub struct PipeWireBackend {
     shared: Arc<Mutex<Shared>>,
     events: broadcast::Sender<BackendEvent>,
     media: Option<MediaSessions>,
+    levels: watch::Receiver<Levels>,
 }
 
 fn media_lookup(media: Option<&MediaSessions>) -> impl Fn(&GraphStream) -> Option<MediaInfo> + '_ {
@@ -48,7 +49,8 @@ impl PipeWireBackend {
     pub async fn start() -> BackendResult<Arc<Self>> {
         let (graph_tx, mut graph_rx) = watch::channel(Graph::default());
         let (ready_tx, ready_rx) = oneshot::channel();
-        let thread = pw_thread::spawn(graph_tx, ready_tx)
+        let (levels_tx, levels) = watch::channel(Levels::SILENT);
+        let thread = pw_thread::spawn(graph_tx, levels_tx, ready_tx)
             .map_err(|e| BackendError::Other(format!("cannot start PipeWire thread: {e}")))?;
         match tokio::time::timeout(READY_TIMEOUT, ready_rx).await {
             Ok(Ok(Ok(()))) => {}
@@ -76,6 +78,7 @@ impl PipeWireBackend {
             shared: Arc::new(Mutex::new(Shared { graph, model })),
             events: broadcast::channel(512).0,
             media,
+            levels,
         });
 
         tokio::spawn(merge_loop(
@@ -229,4 +232,15 @@ impl AudioBackend for PipeWireBackend {
             .await
             .map_err(|e| BackendError::Other(format!("media control failed: {e}")))
     }
+
+    fn levels(&self) -> Option<watch::Receiver<Levels>> {
+        Some(self.levels.clone())
+    }
+
+    fn set_metering(&self, on: bool) {
+        if self.send(Cmd::Metering(on)).is_err() {
+            warn!("cannot switch level metering: PipeWire thread is gone");
+        }
+    }
+
 }

@@ -5,7 +5,7 @@
 
 import type { Device, MediaAction, Stream } from "@boombox/protocol";
 import { useDraggable } from "@dnd-kit/core";
-import { memo, useEffect, useState } from "react";
+import { memo, useState } from "react";
 
 import { command } from "../lib/client";
 import { initials, safeArtwork, streamSubtitle, streamTitle } from "../lib/format";
@@ -88,23 +88,12 @@ export function labelColors(appId: string): readonly [string, string] {
   return LABELS[h % LABELS.length]!;
 }
 
-/** How long the reels turn after a tape starts or changes track (FX off). */
-const KICK_MS = 3500;
-
 /** The cassette itself: shell, paper label, reel window. */
 function Cassette({ stream, track, playing }: { stream: Stream; track: string; playing: boolean }) {
-  // A short spin when playback starts or the track changes; FX keeps it going.
-  const [kick, setKick] = useState(false);
-  useEffect(() => {
-    if (!playing) return;
-    setKick(true);
-    const t = setTimeout(() => setKick(false), KICK_MS);
-    return () => clearTimeout(t);
-  }, [playing, track]);
   const [stripe, stripe2] = labelColors(stream.app_id);
 
   return (
-    <div className={`relative rounded-[10px] border border-black bg-[linear-gradient(180deg,#2c2c31,#19191c)] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_3px_8px_rgba(0,0,0,0.5)] ${playing ? "is-playing" : ""} ${kick ? "is-kick" : ""}`}>
+    <div className={`relative rounded-[10px] border border-black bg-[linear-gradient(180deg,#2c2c31,#19191c)] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_3px_8px_rgba(0,0,0,0.5)] ${playing ? "is-playing" : ""}`}>
       {/* screws */}
       {["top-1 left-1", "top-1 right-1", "bottom-1 left-1", "bottom-1 right-1"].map((p) => (
         <span key={p} className={`absolute ${p} size-1.5 rounded-full bg-[#55555c] shadow-[inset_0_0_0_1px_#000]`} aria-hidden="true" />
