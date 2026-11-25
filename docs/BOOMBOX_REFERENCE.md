@@ -111,7 +111,7 @@ Rust on the native side, TypeScript on the UI side; one UI codebase serves the d
 | Player mode | mpv (JSON IPC) + yt-dlp sidecar | Same on every OS; any format or URL |
 | Phone as speaker | Opus over WebRTC (webrtc-rs) | Low-latency audio to the phone |
 | Relay (later) | Cloudflare Workers + Durable Objects | No port forwarding; Tailscale as a stopgap |
-| Shipping | GitHub Actions + tauri-action | .msi, .dmg, .AppImage, .deb per release tag |
+| Shipping | GitHub Actions (`.github/workflows/release.yml`) | Linux: .deb, .rpm, AppImage and a headless `boomboxd` tarball for x86_64 + ARM64, built in a Debian 12 container (glibc 2.36, PipeWire 0.3.65 = the oldest supported base); AUR recipe in `packaging/aur`. Later: .msi, .dmg |
 
 ### OS backends
 
@@ -142,6 +142,12 @@ boom-box/
   docs/
     BOOMBOX_REFERENCE.md   this file
     DESIGN.md              visual design: the app as an 80s boom box; tokens, anatomy, controls
+  packaging/
+    linux/          headless tarball build + `boomboxd.service` (systemd user unit)
+    aur/            Arch Linux PKGBUILD (`boom-box-bin`, repackages the release .deb)
+  .github/workflows/
+    ci.yml          tests on push/PR, DCO sign-off check on PRs
+    release.yml     Linux packages for x86_64 + ARM64 on a `v*` tag, drafts the GitHub release
   CLAUDE.md         instructions for Claude Code
   LICENSE           Apache 2.0
   NOTICE

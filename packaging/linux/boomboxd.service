@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# Boom Box core without the desktop window (headless: a Raspberry Pi, a
+# media PC). A *user* service, because PipeWire runs in the user's session.
+#
+#   mkdir -p ~/.config/systemd/user
+#   cp boomboxd.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now boomboxd
+#   loginctl enable-linger "$USER"   # keep it running without a login session
+#
+# Expects the tarball unpacked to ~/.local/share/boomboxd (adjust ExecStart
+# otherwise). Phones pair with `boomboxd --pair` or the QR in the web UI.
+
+[Unit]
+Description=Boom Box core (routes each app's audio to the speaker you pick)
+After=pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=%h/.local/share/boomboxd/boomboxd
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

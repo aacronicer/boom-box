@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# Arch Linux package for the AUR: repackages the release's .deb (built on
+# Debian 12, see .github/workflows/release.yml). To publish a new version:
+# set pkgver, run `updpkgsums`, then `makepkg --printsrcinfo > .SRCINFO`,
+# and push both files to the boom-box-bin AUR repository.
+pkgname=boom-box-bin
+pkgver=0.5.4
+pkgrel=1
+pkgdesc="Send each app's audio to the speaker you choose, from your desktop or your phone"
+arch=('x86_64' 'aarch64')
+url="https://github.com/aacronicer/boom-box"
+license=('Apache-2.0')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'pipewire' 'wireplumber')
+optdepends=(
+  'pipewire-pulse: lets other volume controls see the same volumes'
+  'avahi: lets phones find this computer by name'
+)
+provides=('boom-box')
+conflicts=('boom-box')
+options=('!strip' '!debug')
+source_x86_64=("$url/releases/download/v$pkgver/boom-box_${pkgver}_amd64.deb")
+source_aarch64=("$url/releases/download/v$pkgver/boom-box_${pkgver}_arm64.deb")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  bsdtar -xf data.tar.* -C "$pkgdir"
+}

@@ -5,6 +5,22 @@ wired headphones, USB DAC), all at once, controlled from your desktop or your ph
 
 > Status: early development (Phase 1, Linux/PipeWire). Not ready for daily use yet.
 
+## Install (Linux)
+
+Needs PipeWire ≥ 0.3.65 with WirePlumber (the default on current distros).
+Each [release](https://github.com/aacronicer/boom-box/releases) has packages
+for x86_64 and ARM64 (aarch64):
+
+| Distro | File | Install |
+| --- | --- | --- |
+| Debian 12+, Ubuntu 23.04+, Pop!_OS, Mint | `boom-box_<ver>_amd64.deb` / `_arm64.deb` | `sudo apt install ./boom-box_<ver>_amd64.deb` |
+| Fedora 37+, openSUSE Tumbleweed | `boom-box-<ver>-1.x86_64.rpm` / `.aarch64.rpm` | `sudo dnf install ./boom-box-<ver>-1.x86_64.rpm` |
+| Arch, Manjaro, EndeavourOS | AUR `boom-box-bin` (`packaging/aur/PKGBUILD`) | `makepkg -si` in that folder |
+| Any other distro | `boom-box_<ver>_amd64.AppImage` / `_aarch64.AppImage` | `chmod +x` it and run it |
+| No screen (Raspberry Pi, media PC) | `boomboxd-<ver>-linux-<arch>.tar.gz` | unpack, run `./boomboxd --pair`; see `boomboxd.service` inside |
+
+Packages are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
+
 ## Run the desktop app (Linux)
 
 ```sh
