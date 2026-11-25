@@ -138,18 +138,20 @@ function Dashboard() {
 
           <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
             <Panel id="deck-title" title="Tape deck" note="Apps playing" hint="Drag a tape onto a speaker">
-              {/* Tapes lay out by the deck's own width (a container query), not the window's:
-                  on a wide screen the deck shares the console with the speakers. */}
-              <div className="@container divide-y divide-rule">
+              {/* One deck per app, side by side when the panel is wide enough
+                  (twin decks), stacked when it isn't. Sized by the panel, not the window. */}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-4 py-4">
                 {!hasSnapshot ? (
                   <>
                     <Placeholder />
                     <Placeholder />
                   </>
                 ) : streams.length === 0 ? (
-                  <Empty legend="No tapes" text="Play music, a video or a game on this computer and it shows up here." />
+                  <div className="col-span-full">
+                    <Empty legend="No tapes" text="Play music, a video or a game on this computer and it shows up here." />
+                  </div>
                 ) : (
-                  streams.map((s) => <StreamCard key={s.id} stream={s} />)
+                  streams.map((s, i) => <StreamCard key={s.id} stream={s} index={i} />)
                 )}
               </div>
             </Panel>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// A source: one app playing sound, shown as a cassette in the tape deck with its
-// volume fader right under it, and beside it a bank of piano keys and the
-// speakers it plays on.
+// A source: one app playing sound, shown as its own cassette deck — the tape
+// behind a smoked door, a row of piano keys under it, then its volume fader and
+// the speakers it plays on — like the twin decks of an 80s boom box.
 
 import type { Device, MediaAction, Stream } from "@boombox/protocol";
 import { useDraggable } from "@dnd-kit/core";
@@ -11,7 +11,7 @@ import { command } from "../lib/client";
 import { initials, safeArtwork, streamSubtitle, streamTitle } from "../lib/format";
 import { type DeviceChip as DeviceChipInfo, chipName, streamChips, summarize } from "../lib/routing";
 import { useApp } from "../store";
-import { NextIcon, PauseIcon, PlayIcon, PrevIcon, ResetIcon } from "./Icons";
+import { NextIcon, PauseIcon, PlayIcon, PrevIcon, ResetIcon, SpeakersIcon } from "./Icons";
 import { VolumePlate } from "./VolumeSlider";
 
 export const streamDragId = (id: string) => `stream:${id}`;
@@ -127,31 +127,58 @@ function Cassette({ stream, track, playing }: { stream: Stream; track: string; p
   );
 }
 
-function Transport({ stream }: { stream: Stream }) {
+/**
+ * The deck's piano keys, full width under the door: REW, PLAY/PAUSE, FF and
+ * ROUTE, with their names printed on the deck above them. An app without
+ * media controls keeps the transport keys, unlit and disabled, like a deck
+ * with no tape loaded.
+ */
+function DeckKeys({ stream, picking, onRoute }: { stream: Stream; picking: boolean; onRoute: () => void }) {
   const media = stream.media;
-  if (!media) return null;
-  const playing = media.state === "playing";
-  const canToggle = playing ? media.can_pause : media.can_play;
+  const playing = media?.state === "playing";
+  const canToggle = media ? (playing ? media.can_pause : media.can_play) : false;
   const send = (action: MediaAction) => void command({ type: "media", stream_id: stream.id, action });
   const name = stream.app_name;
+  const legends = ["Rew", playing ? "Pause" : "Play", "FF", "Route"];
 
   return (
-    <div className="keybank self-start" role="group" aria-label={`${name} playback`}>
-      <button type="button" className="key key-square" disabled={!media.can_previous} onClick={() => send("previous")} aria-label={`Previous track in ${name}`}>
-        <PrevIcon size={18} />
-      </button>
-      <button
-        type="button"
-        className="key key-square key-main"
-        disabled={!canToggle}
-        onClick={() => send(playing ? "pause" : "play")}
-        aria-label={playing ? `Pause ${name}` : `Play ${name}`}
-      >
-        {playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
-      </button>
-      <button type="button" className="key key-square" disabled={!media.can_next} onClick={() => send("next")} aria-label={`Next track in ${name}`}>
-        <NextIcon size={18} />
-      </button>
+    <div className="flex flex-col gap-1">
+      <div className="deck-keys" aria-hidden="true">
+        {legends.map((l) => (
+          <span key={l} className="legend text-center text-[10px] text-ink-2">
+            {l}
+          </span>
+        ))}
+      </div>
+      <div className="deck-keys keybank" role="group" aria-label={`${name} controls`}>
+        <button type="button" className="key" disabled={!media?.can_previous} onClick={() => send("previous")} aria-label={`Previous track in ${name}`}>
+          <PrevIcon size={18} />
+        </button>
+        <button
+          type="button"
+          className="key key-main"
+          disabled={!canToggle}
+          onClick={() => send(playing ? "pause" : "play")}
+          aria-label={playing ? `Pause ${name}` : `Play ${name}`}
+        >
+          {playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
+        </button>
+        <button type="button" className="key" disabled={!media?.can_next} onClick={() => send("next")} aria-label={`Next track in ${name}`}>
+          <NextIcon size={18} />
+        </button>
+        <button
+          type="button"
+          className="key"
+          aria-haspopup="dialog"
+          data-picker-for={stream.id}
+          aria-expanded={picking}
+          aria-label={`Route ${name} to speakers`}
+          title="Pick the speakers this app plays on"
+          onClick={onRoute}
+        >
+          <SpeakersIcon size={18} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -204,7 +231,12 @@ export function StreamPreview({ stream }: { stream: Stream }) {
   );
 }
 
-export const StreamCard = memo(function StreamCard({ stream }: { stream: Stream }) {
+/** Deck names, printed on each deck's bezel: A, B, … Z, then 27, 28, … */
+export function deckName(index: number): string {
+  return index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+}
+
+export const StreamCard = memo(function StreamCard({ stream, index = 0 }: { stream: Stream; index?: number }) {
   const route = useApp((s) => s.routes.find((r) => r.app_id === stream.app_id));
   const devices = useApp((s) => s.devices);
   const picking = useApp((s) => s.pickerStreamId === stream.id);
@@ -220,83 +252,57 @@ export const StreamCard = memo(function StreamCard({ stream }: { stream: Stream 
   const playing = stream.media ? stream.media.state === "playing" : true;
   const chips = streamChips(stream, route, devices);
   const track = [title !== stream.app_name ? title : null, subtitle].filter(Boolean).join(" — ");
-
-  const routeKeys = (
-    <div className={`ml-auto flex shrink-0 items-center gap-2 ${stream.media ? "pt-1" : ""}`}>
-      {route && (
-        <button
-          type="button"
-          onClick={() => void command({ type: "unroute", stream_id: stream.id })}
-          className="key key-square key-ghost"
-          aria-label={`Reset ${stream.app_name} to the default speaker`}
-          title="Reset to default speaker"
-        >
-          <ResetIcon size={16} />
-        </button>
-      )}
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        data-picker-for={stream.id}
-        aria-expanded={picking}
-        onClick={() => openPicker(stream.id)}
-        className="key"
-      >
-        Route
-        <span className="sr-only"> {stream.app_name} to speakers</span>
-      </button>
-    </div>
-  );
-
-  const outputs = (
-    <div className="flex min-w-0 items-center gap-2.5 px-1">
-      <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
-        Out
-      </span>
-      <Outputs chips={chips} devices={devices} />
-    </div>
-  );
+  const deck = deckName(index);
 
   return (
     <article
       ref={setNodeRef}
-      aria-label={`${stream.app_name}: ${title}${stream.media ? (playing ? ", playing" : ", paused") : ""}`}
-      className={`relative grid min-w-0 items-center gap-x-5 py-4 transition-opacity @3xl:grid-cols-[minmax(0,400px)_minmax(0,1fr)] ${isDragging ? "opacity-40" : ""}`}
+      aria-label={`Deck ${deck}, ${stream.app_name}: ${title}${stream.media ? (playing ? ", playing" : ", paused") : ""}`}
+      className={`deck transition-opacity ${isDragging ? "opacity-40" : ""}`}
     >
-      <div className="flex min-w-0 max-w-[460px] flex-col gap-2">
-        {/* Drag handle: the cassette. Keys and the fader stay clickable. */}
+      {/* Printed on the bezel: the deck's name and its PLAY lamp. */}
+      <div className="flex items-center gap-2 px-1" aria-hidden="true">
+        <span className="legend text-[11px] text-ink">Deck {deck}</span>
+        <span className="h-px flex-1 bg-rule" />
+        <span className={`lamp ${playing ? "lamp-on" : ""}`} />
+        <span className="legend text-[10px] text-ink-2">{stream.media ? (playing ? "Play" : "Pause") : "Live"}</span>
+      </div>
+
+      {/* The door, with the tape behind it. The tape is the drag handle. */}
+      <div className={`deck-door ${picking ? "outline-2 outline-offset-4 outline-accent" : ""}`}>
         <div
           {...listeners}
-          className={`cursor-grab touch-manipulation rounded-[11px] select-none active:cursor-grabbing ${picking ? "outline-2 outline-offset-2 outline-accent" : ""}`}
+          className="cursor-grab touch-manipulation select-none active:cursor-grabbing"
           title="Drag onto a speaker to play only there"
         >
           <Cassette stream={stream} track={track} playing={playing} />
         </div>
-        {/* The tape's own volume slot, right under it. */}
-        <VolumePlate
-          value={stream.volume}
-          muted={stream.muted}
-          label={`${stream.app_name} volume`}
-          onChange={(level) => void command({ type: "set_volume", target: { stream: stream.id }, level })}
-        />
       </div>
 
-      <div className="mt-4 flex min-w-0 max-w-[460px] flex-col gap-3 @3xl:mt-0 @3xl:max-w-none">
-        {/* Keys first: transport in its bank, the route keys at the far end.
-            An app with no playback controls puts its speakers on that line instead. */}
-        {stream.media ? (
-          <>
-            <div className="flex min-w-0 items-start gap-3">
-              <Transport stream={stream} />
-              {routeKeys}
-            </div>
-            {outputs}
-          </>
-        ) : (
-          <div className="flex min-w-0 items-center gap-3">
-            {outputs}
-            {routeKeys}
-          </div>
+      <DeckKeys stream={stream} picking={picking} onRoute={() => openPicker(stream.id)} />
+
+      <VolumePlate
+        value={stream.volume}
+        muted={stream.muted}
+        label={`${stream.app_name} volume`}
+        onChange={(level) => void command({ type: "set_volume", target: { stream: stream.id }, level })}
+      />
+
+      <div className="flex min-h-11 min-w-0 items-center gap-2.5 px-1">
+        <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
+          Out
+        </span>
+        <Outputs chips={chips} devices={devices} />
+        {route && (
+          <button
+            type="button"
+            onClick={() => void command({ type: "unroute", stream_id: stream.id })}
+            className="key key-square key-ghost -mr-2 ml-auto"
+            aria-label={`Reset ${stream.app_name} to the default speaker`}
+            title="Reset to default speaker"
+          >
+            <ResetIcon size={16} />
+          </button>
         )}
       </div>
     </article>

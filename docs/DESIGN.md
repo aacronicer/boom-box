@@ -55,14 +55,18 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 - **Radio band (top of the body):** badge on the left; the **dial window** in the middle — a glass strip with an FM scale (88–108) and a red pointer, showing the server name and status (`ON AIR` lamp when connected, blinking when reconnecting); the **PAIR PHONE** piano key on the right.
 - **Speakers:** on wide screens (≥ 1024 px) two grille cabinets stand left and right of the console, as tall as it: a tweeter over a big woofer at the top and a second woofer at the bottom. On narrower screens a woofer flanks each VU meter in one grille strip at the top, and a plain grille strip closes off the bottom. A driver's chrome rim is 5% of its own width.
 - **VU meters:** two analogue needle meters (L/R) on a recessed meter bridge at the top of the console, with a `STEREO` lamp between them that lights while anything plays. The needles show the live output level of each side (see Motion). Still decorative for accessibility: they carry no information a screen reader needs.
-- **Tape deck (sources):** each playing app is a **cassette** in a deck window: shell, hand-written label (app name) with the track line printed below and two colour stripes picked per app (so every tape looks like its own cassette), two reels that turn while it plays, a tape window. Right under the cassette, at its width, sits its volume slot (`VOL`, a slide **fader** and a VFD readout). Beside it (below it on phones): the **key bank** of transport keys (◀◀ ▶/❚❚ ▶▶) with the `ROUTE` key at the far end of the same line, then `OUT` and the speakers it plays on as small lamp tags. An app with no playback controls puts `OUT` and `ROUTE` on one line.
+- **Tape deck (sources):** each playing app gets its own **cassette deck**, laid out like the twin decks of an 80s boom box: side by side when the panel fits two decks of ≥ 260 px, stacked otherwise (a deck is at most 480 px wide). Top to bottom:
+  - the bezel: `DECK A`, `DECK B`… printed on it, with a lamp and `PLAY` / `PAUSE` (`LIVE` for apps without media controls);
+  - the **door**: smoked plastic in a thin chrome frame, with the tape behind it — hand-written label (app name), track line, two colour stripes picked per app, reels that turn while it plays. The tape is the drag handle;
+  - the **key row**, full width under the door: `REW` · `PLAY`/`PAUSE` · `FF` · `ROUTE`, names printed on the deck above each key, keys side by side in one recessed slot. Apps without media controls keep the transport keys, disabled;
+  - the `VOL` slot (fader + readout), then `OUT` with the speakers it plays on as lamp tags (and a reset key once a route is saved).
 - **Speaker selector (outputs):** each connected device is a row with a mini grille badge (kind icon in the middle), name, VFD readout (`BT · 145 MS · DEFAULT`), its own `VOL` slot (the same one the tapes use), a latching `FALLBACK` key with a lamp, and the apps playing on it (`FROM`). When the console is wide enough (container ≥ 672 px) name, volume and fallback share one line.
 - **Memory (saved routes):** preset rows, `Spotify → Speakers + Boult`, with a `CLEAR` key. Empty, it shows `NO PRESETS` in the display colour, like the other empty panels.
 
 ### Layout widths
 
 - The boom box is at most 1280 px wide, growing to 1760 px on screens ≥ 1536 px, where the tape deck and the speaker selector sit side by side.
-- Rows inside a panel lay out by the **panel's own width** (container queries), never the window's: a tape puts its keys beside the cassette only when the deck is ≥ 768 px wide, otherwise under it at the cassette's width; a speaker row puts name, volume and fallback on one line when its panel is ≥ 672 px wide.
+- Rows inside a panel lay out by the **panel's own width**, never the window's: decks fill an auto-fill grid of ≥ 260 px columns (twin decks when two fit); a speaker row puts name, volume and fallback on one line when its panel is ≥ 672 px wide (container query).
 - Checked at 360 – 1920 px: no control may overlap another or poke out of its panel.
 
 ## Controls
