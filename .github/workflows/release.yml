@@ -63,10 +63,11 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # The web UI first: the desktop crate's build script needs apps/web/dist.
       - name: Tests
         run: |
+          (cd apps/web && bun run typecheck && bun test && bun run build)
           cargo test --workspace --locked
-          cd apps/web && bun run typecheck && bun test
 
       - name: Desktop app (.deb, .rpm, AppImage)
         working-directory: apps/desktop

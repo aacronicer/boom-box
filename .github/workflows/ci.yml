@@ -36,12 +36,13 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - name: Rust
-        run: cargo test --workspace --locked
-
+      # First: the desktop crate's build script needs the built UI (apps/web/dist).
       - name: Web UI
         working-directory: apps/web
         run: bun run typecheck && bun test && bun run build
+
+      - name: Rust
+        run: cargo test --workspace --locked
 
   dco:
     name: DCO sign-off
