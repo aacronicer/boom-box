@@ -279,7 +279,7 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 ### 1 · Startup
 
 - [ ] Install and launch: tray icon appears
-- [ ] Core service starts in the background (Rust)
+- [x] Core service starts in the background (Rust)
 - [x] Detect the OS and load its backend (Windows / Linux / macOS)
 - [ ] macOS: request screen and audio capture permission
 - [x] Open the local DB (routes, profiles, paired phones)
@@ -292,12 +292,12 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 - [x] List active audio sessions (apps making sound)
 - [x] Read media sessions: title, artwork, state
 - [x] Match sessions to media info by app
-- [ ] Show device cards and stream cards in the UI
+- [x] Show device cards and stream cards in the UI
 
 ### 3 · Routing a stream
 
 - [ ] Drag a stream onto a device (PC or phone)
-- [ ] UI sends `route {stream, device}` over WebSocket
+- [x] UI sends `route {stream, device}` over WebSocket
 - [ ] Device offline: toast, route saved for later
 - [x] Linux: relink the PipeWire node
 - [ ] Windows: set the app's output via audio policy
