@@ -272,7 +272,7 @@ export const StreamCard = memo(function StreamCard({ stream }: { stream: Stream 
     <article
       ref={setNodeRef}
       aria-label={`${stream.app_name}: ${title}${stream.media ? (playing ? ", playing" : ", paused") : ""}`}
-      className={`relative grid min-w-0 items-center gap-x-5 py-4 transition-opacity md:grid-cols-[minmax(0,400px)_minmax(0,1fr)] ${isDragging ? "opacity-40" : ""}`}
+      className={`relative grid min-w-0 items-center gap-x-5 py-4 transition-opacity @3xl:grid-cols-[minmax(0,400px)_minmax(0,1fr)] ${isDragging ? "opacity-40" : ""}`}
     >
       <div className="flex min-w-0 max-w-[460px] flex-col gap-2">
         {/* Drag handle: the cassette. Keys and the fader stay clickable. */}
@@ -292,7 +292,7 @@ export const StreamCard = memo(function StreamCard({ stream }: { stream: Stream 
         />
       </div>
 
-      <div className="mt-4 flex min-w-0 flex-col gap-3 md:mt-0">
+      <div className="mt-4 flex min-w-0 max-w-[460px] flex-col gap-3 @3xl:mt-0 @3xl:max-w-none">
         {/* Keys first: transport in its bank, the route keys at the far end.
             An app with no playback controls puts its speakers on that line instead. */}
         {stream.media ? (

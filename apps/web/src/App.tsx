@@ -138,7 +138,9 @@ function Dashboard() {
 
           <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
             <Panel id="deck-title" title="Tape deck" note="Apps playing" hint="Drag a tape onto a speaker">
-              <div className="divide-y divide-rule">
+              {/* Tapes lay out by the deck's own width (a container query), not the window's:
+                  on a wide screen the deck shares the console with the speakers. */}
+              <div className="@container divide-y divide-rule">
                 {!hasSnapshot ? (
                   <>
                     <Placeholder />

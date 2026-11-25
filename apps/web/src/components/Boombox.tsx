@@ -215,11 +215,11 @@ export function Panel({
  */
 export function BoomboxShell({ top, children }: { top: ReactNode; children: ReactNode }) {
   return (
-    <div className="safe-x mx-auto max-w-[1280px] pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
+    <div className="safe-x mx-auto max-w-[1280px] 2xl:max-w-[1760px] pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
       <Handle />
       <div className="chassis px-3 pt-4 pb-4 sm:px-5 sm:pt-5 lg:px-6 lg:pb-6">
         {top}
-        <div className="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-[minmax(150px,0.8fr)_minmax(0,3fr)_minmax(150px,0.8fr)] lg:gap-6">
+        <div className="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-[minmax(150px,0.8fr)_minmax(0,3fr)_minmax(150px,0.8fr)] lg:gap-6 2xl:grid-cols-[minmax(0,250px)_minmax(0,1fr)_minmax(0,250px)]">
           <div className="hidden lg:block">
             <Speaker />
           </div>

@@ -59,6 +59,12 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 - **Speaker selector (outputs):** each connected device is a row with a mini grille badge (kind icon in the middle), name, VFD readout (`BT · 145 MS · DEFAULT`), its own `VOL` slot (the same one the tapes use), a latching `FALLBACK` key with a lamp, and the apps playing on it (`FROM`). When the console is wide enough (container ≥ 672 px) name, volume and fallback share one line.
 - **Memory (saved routes):** preset rows, `Spotify → Speakers + Boult`, with a `CLEAR` key. Empty, it shows `NO PRESETS` in the display colour, like the other empty panels.
 
+### Layout widths
+
+- The boom box is at most 1280 px wide, growing to 1760 px on screens ≥ 1536 px, where the tape deck and the speaker selector sit side by side.
+- Rows inside a panel lay out by the **panel's own width** (container queries), never the window's: a tape puts its keys beside the cassette only when the deck is ≥ 768 px wide, otherwise under it at the cassette's width; a speaker row puts name, volume and fallback on one line when its panel is ≥ 672 px wide.
+- Checked at 360 – 1920 px: no control may overlap another or poke out of its panel.
+
 ## Controls
 
 - **Piano keys:** like the tape keys of an 80s boom box: a brushed-aluminium top with the legend printed in black (Barlow Condensed 700), and a darker front lip showing below it. Pressed keys travel down 3 px into the case and hide the lip; latching keys (FX, fallback) stay down and light their lamp. The main key (PLAY, a dialog's action) has a red-orange band across its top, like a REC key. Transport keys sit side by side in a **key bank**, a recessed black slot. Close/dismiss keys stay flat (no aluminium). At least 44 × 44 px.

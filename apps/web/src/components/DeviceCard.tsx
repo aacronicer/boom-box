@@ -92,10 +92,10 @@ export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) 
                 <span className={`lamp ${offline ? "lamp-off" : "lamp-on"}`} aria-hidden="true" />
                 <span className={`line-clamp-2 break-words ${offline ? "text-ink-2" : ""}`}>{device.name}</span>
               </h3>
-              <p className="vfd mt-1.5 truncate text-[12px] leading-none">
+              <p className="vfd mt-1.5 text-[12px] leading-snug">
                 <span className="sr-only">{offline ? "" : "Connected, "}</span>
                 {deviceMeta(device, adapter)}
-                {device.is_default && device.connected && <span title="The system's default output"> · DEFAULT</span>}
+                {device.is_default && device.connected && <span className="whitespace-nowrap" title="The system's default output"> · DEFAULT</span>}
               </p>
             </div>
           </div>
