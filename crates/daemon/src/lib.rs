@@ -191,6 +191,9 @@ pub async fn start(opts: CoreOptions) -> Result<RunningCore> {
             public_host: opts.public_host.clone(),
         },
     );
+    // Lets the pairing dialog spot a firewall that blocks phones, and open it.
+    #[cfg(target_os = "linux")]
+    let api = api.with_firewall(std::sync::Arc::new(boombox_backend_linux::firewall::LinuxFirewall::new()));
     let local_token = api.ensure_local_token().context("creating the local token")?;
     let bound = api.bind().await?;
     let addr = bound.local_addr();

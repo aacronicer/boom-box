@@ -2,6 +2,7 @@
 //! Boom Box Linux backend.
 //!
 //! - [`mpris`]: now-playing info and media control for desktop apps over MPRIS (D-Bus).
+//! - [`firewall`]: lets phones through ufw or firewalld (the system password prompt).
 //!
 //! - [`PipeWireBackend`] (default `pipewire` feature): devices, streams, routing
 //!   and volume through PipeWire, with [`mpris::MediaSessions`] merged into streams.
@@ -9,6 +10,7 @@
 //!   without libpipewire.
 
 pub mod diff;
+pub mod firewall;
 pub mod graph;
 pub mod mpris;
 #[cfg(feature = "pipewire")]

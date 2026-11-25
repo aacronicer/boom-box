@@ -10,6 +10,7 @@ pub mod engine;
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
 pub mod model;
+pub mod network;
 pub mod protocol;
 pub mod store;
 

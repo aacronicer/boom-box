@@ -256,7 +256,14 @@ describe("applyEvent", () => {
   test("pairing opens the QR with an absolute expiry", () => {
     const s = applyEvent(
       { ...base(), pairing: { status: "loading", requestedAt: 0 } },
-      { type: "pairing", url: "http://10.0.0.2:47800/pair?code=x", expires_in_secs: 300, qr_svg: "<svg/>" },
+      {
+        type: "pairing",
+        url: "http://10.0.0.2:47800/pair?code=x",
+        expires_in_secs: 300,
+        qr_svg: "<svg/>",
+        on_network: true,
+        firewall: { kind: "ufw", phones_allowed: null },
+      },
       5_000,
     );
     expect(s.pairing).toEqual({
@@ -264,13 +271,44 @@ describe("applyEvent", () => {
       url: "http://10.0.0.2:47800/pair?code=x",
       qrSvg: "<svg/>",
       expiresAt: 305_000,
+      onNetwork: true,
+      firewall: { kind: "ufw", phones_allowed: null },
+      paired: null,
     });
+  });
+
+  test("a phone pairing shows in the open sheet, and the name survives the next code", () => {
+    const ready = applyEvent(
+      { ...base(), pairing: { status: "loading", requestedAt: 0 } },
+      { type: "pairing", url: "http://x/pair?code=1", expires_in_secs: 300, qr_svg: "<svg/>", on_network: true, firewall: null },
+      0,
+    );
+    const paired = applyEvent(ready, { type: "client_paired", name: "iPhone · Safari" }, 1);
+    expect(paired.pairing.status === "ready" && paired.pairing.paired).toBe("iPhone · Safari");
+    const next = applyEvent(
+      { ...paired, pairing: { status: "loading", requestedAt: 2, paired: "iPhone · Safari" } },
+      { type: "pairing", url: "http://x/pair?code=2", expires_in_secs: 300, qr_svg: "<svg/>", on_network: true, firewall: null },
+      3,
+    );
+    expect(next.pairing.status === "ready" && next.pairing.paired).toBe("iPhone · Safari");
+  });
+
+  test("a phone pairing with the sheet closed is a toast", () => {
+    const s = applyEvent(base(), { type: "client_paired", name: "Pixel 8 · Chrome" }, 1);
+    expect(s.toasts.map((t) => t.text)).toEqual(["Pixel 8 · Chrome is paired."]);
   });
 
   test("a pairing answer after the sheet was closed is ignored", () => {
     const s = base();
     expect(
-      applyEvent(s, { type: "pairing", url: "http://x/pair?code=y", expires_in_secs: 300, qr_svg: "<svg/>" }),
+      applyEvent(s, {
+        type: "pairing",
+        url: "http://x/pair?code=y",
+        expires_in_secs: 300,
+        qr_svg: "<svg/>",
+        on_network: true,
+        firewall: null,
+      }),
     ).toBe(s);
   });
 

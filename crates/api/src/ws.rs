@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket};
 use boombox_core::engine::LevelWatch;
+use boombox_core::network::FirewallError;
 use boombox_core::protocol::{Command, Event, PROTOCOL_VERSION, Request};
 use futures::stream::{SplitSink, SplitStream};
 use futures::{SinkExt, StreamExt};
@@ -182,7 +183,9 @@ pub(crate) async fn run_session(
     };
     info!(%peer, %client, "client connected");
 
-    let result = serve(&api, &mut sink, &mut source, &mut shutdown).await;
+    // The desktop window connects over loopback; phones never can.
+    let local = peer.ip().is_loopback();
+    let result = serve(&api, &mut sink, &mut source, &mut shutdown, local).await;
     match result {
         Ok(()) => close(&mut sink, CLOSE_GOING_AWAY, "server shutting down").await,
         Err(Disconnected) => {}
@@ -196,6 +199,7 @@ async fn serve(
     sink: &mut Sink,
     source: &mut Source,
     shutdown: &mut watch::Receiver<bool>,
+    local: bool,
 ) -> Result<(), Disconnected> {
     let welcome = Event::Welcome {
         server_name: api.inner.config.server_name.clone(),
@@ -225,7 +229,7 @@ async fn serve(
                 };
                 last_heard = Instant::now();
                 match msg {
-                    Message::Text(text) => handle_text(api, sink, &text, &mut levels).await?,
+                    Message::Text(text) => handle_text(api, sink, &text, &mut levels, local).await?,
                     Message::Binary(_) => {
                         send_error(sink, None, "binary messages are not supported").await?;
                     }
@@ -272,6 +276,7 @@ async fn handle_text(
     sink: &mut Sink,
     text: &str,
     levels: &mut Option<LevelWatch>,
+    local: bool,
 ) -> Result<(), Disconnected> {
     let Request { req_id, command } = match parse_request(text) {
         Ok(request) => request,
@@ -287,12 +292,29 @@ async fn handle_text(
                 None => Ok(()),
             }
         }
+        Command::AllowPhones {} => {
+            // A phone must never be able to pop an admin prompt on the computer.
+            if !local {
+                return send_error(sink, req_id, "only the computer itself can change its firewall").await;
+            }
+            match api.allow_phones().await {
+                Ok(_) => match req_id {
+                    Some(req_id) => send_event(sink, &Event::Ack { req_id }).await,
+                    None => Ok(()),
+                },
+                Err(FirewallError::Cancelled) => send_error(sink, req_id, "Firewall unchanged: the password prompt was closed.").await,
+                Err(FirewallError::Failed(message)) => send_error(sink, req_id, message).await,
+            }
+        }
         Command::CreatePairing {} => match api.create_pairing_for_bound_port() {
             Ok(p) => {
+                let (on_network, firewall) = api.network_status().await;
                 let event = Event::Pairing {
                     url: p.url,
                     expires_in_secs: p.expires_in_secs,
                     qr_svg: p.qr_svg,
+                    on_network,
+                    firewall,
                 };
                 send_event(sink, &event).await?;
                 match req_id {

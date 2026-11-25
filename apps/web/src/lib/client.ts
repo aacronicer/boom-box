@@ -7,6 +7,7 @@ import type { Command } from "@boombox/protocol";
 import { useApp } from "../store";
 import { CommandError, Connection, socketUrl } from "./connection";
 import { SILENT, setLevels, wantLevels } from "./levels";
+import { clientName, isInstalled, wantsGetApp } from "./install";
 import type { ScanTarget } from "./scan";
 import {
   clearToken,
@@ -60,6 +61,9 @@ function connect(token: string): void {
       if (event.type === "welcome") saveServerName(event.server_name);
       useApp.getState().dispatch(event);
       if (event.type === "snapshot") openPendingPairing();
+      // A phone used the code on screen: show a fresh one for the next (e.g.
+      // the home-screen app after the browser), keeping the "paired" note.
+      if (event.type === "client_paired" && useApp.getState().pairing.status === "ready") requestPairing();
     },
     onStatus: (status) => {
       useApp.getState().setStatus(status);
@@ -94,7 +98,8 @@ export async function command(cmd: Command): Promise<boolean> {
 /** Asks the core for a pairing QR; the answer arrives as a `pairing` event. */
 export function requestPairing(): void {
   const store = useApp.getState();
-  store.setPairing({ status: "loading", requestedAt: Date.now() });
+  const prev = store.pairing;
+  store.setPairing({ status: "loading", requestedAt: Date.now(), paired: prev.status === "ready" ? prev.paired : null });
   // Untagged on purpose: the core answers with `pairing`, not `ack`.
   if (!connection?.post({ type: "create_pairing" })) {
     store.setPairing({ status: "failed", message: "Not connected to Boom Box." });
@@ -122,10 +127,12 @@ async function pairWithCode(code: string): Promise<string | null> {
   const store = useApp.getState();
   store.setPairingIn({ phase: "working" });
   try {
-    const result = await pair(code, guessDeviceName(navigator.userAgent));
+    const result = await pair(code, clientName(guessDeviceName(navigator.userAgent), isInstalled()));
     saveToken(result.token);
     saveServerName(result.server_name);
     useApp.getState().setPairingIn({ phase: "idle" });
+    // Paired in a phone's browser: next, offer the home-screen app.
+    if (wantsGetApp()) useApp.getState().setGetApp(true);
     return result.token;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Pairing failed.";

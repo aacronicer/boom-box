@@ -6,6 +6,8 @@ export type { Device } from "./generated/Device";
 export type { DeviceId } from "./generated/DeviceId";
 export type { DeviceKind } from "./generated/DeviceKind";
 export type { Event } from "./generated/Event";
+export type { FirewallKind } from "./generated/FirewallKind";
+export type { FirewallStatus } from "./generated/FirewallStatus";
 export type { Levels } from "./generated/Levels";
 export type { MediaAction } from "./generated/MediaAction";
 export type { MediaInfo } from "./generated/MediaInfo";
@@ -18,4 +20,4 @@ export type { Stream } from "./generated/Stream";
 export type { StreamId } from "./generated/StreamId";
 export type { VolumeTarget } from "./generated/VolumeTarget";
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;

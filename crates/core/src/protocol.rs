@@ -17,9 +17,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{AppId, Device, DeviceId, Levels, MediaAction, MediaInfo, SavedRoute, Stream, StreamId};
+use crate::network::FirewallStatus;
 
 /// Bumped on every breaking protocol change.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// A message from a client to the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -61,6 +62,10 @@ pub enum Command {
     SetFallback { device_id: Option<DeviceId> },
     /// Ask for a pairing QR code for a new phone. Answered with [`Event::Pairing`].
     CreatePairing {},
+    /// Open this computer's firewall to phones on the local network, through
+    /// the OS's permission prompt. Only accepted from this computer (the
+    /// desktop window), never from a phone.
+    AllowPhones {},
     /// Start (`true`) or stop receiving [`Event::Levels`] on this connection.
     /// Off by default; a client turns it on while its meters are on screen.
     WatchLevels { on: bool },
@@ -128,7 +133,19 @@ pub enum Event {
     /// sent only to clients that sent `watch_levels {on: true}`.
     Levels(Levels),
     /// Answer to `create_pairing`, sent only to the requesting client.
-    Pairing { url: String, expires_in_secs: u32, qr_svg: String },
+    Pairing {
+        url: String,
+        expires_in_secs: u32,
+        qr_svg: String,
+        /// `false` when this computer has no local network address, so no
+        /// phone can reach the link.
+        on_network: bool,
+        /// The active firewall and whether it lets phones in; `null` if none.
+        firewall: Option<FirewallStatus>,
+    },
+    /// A phone (or browser) just paired, e.g. `"Pixel 8 · Chrome"`. Lets the
+    /// pairing dialog say so and show a fresh code for the next one.
+    ClientPaired { name: String },
     Ack { req_id: u32 },
     Error { req_id: Option<u32>, message: String },
 }

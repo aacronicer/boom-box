@@ -70,6 +70,9 @@ pub struct Options {
     pub web_dir: Option<PathBuf>,
     pub pairing_ttl: Option<Duration>,
     pub mdns: bool,
+    /// Address put in pairing links instead of the bind IP.
+    pub public_host: Option<String>,
+    pub firewall: Option<Arc<dyn boombox_core::network::Firewall>>,
 }
 
 pub async fn start() -> Harness {
@@ -94,9 +97,12 @@ pub async fn start_with(opts: Options) -> Harness {
         server_name: "Test Box".into(),
         mdns: opts.mdns,
         data_dir: data_dir.path().join("state"),
-        public_host: None,
+        public_host: opts.public_host,
     };
     let mut api = ApiServer::new(engine, store.clone(), config);
+    if let Some(fw) = opts.firewall {
+        api = api.with_firewall(fw);
+    }
     if let Some(ttl) = opts.pairing_ttl {
         api = api.with_pairing_ttl(ttl);
     }

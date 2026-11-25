@@ -263,6 +263,12 @@ impl Engine {
         Some(LevelWatch { inner: self.inner.clone(), rx })
     }
 
+    /// Broadcast an event that isn't part of the routing state (e.g. a phone
+    /// just paired) to every client.
+    pub fn announce(&self, event: Event) {
+        self.emit(event);
+    }
+
     /// Broadcast a toast to every client.
     pub fn notice(&self, level: NoticeLevel, text: impl Into<String>) {
         self.emit(Event::Notice { level, text: text.into() });
@@ -611,6 +617,7 @@ impl Engine {
             Command::Auth { .. } => Err(EngineError::NotEngineCommand("auth")),
             Command::CreatePairing {} => Err(EngineError::NotEngineCommand("create_pairing")),
             Command::WatchLevels { .. } => Err(EngineError::NotEngineCommand("watch_levels")),
+            Command::AllowPhones {} => Err(EngineError::NotEngineCommand("allow_phones")),
             Command::Route { stream_id, device_ids } => self.route(&stream_id, &device_ids).await,
             Command::Unroute { stream_id } => self.unroute(&stream_id).await,
             Command::ForgetRoute { app_id } => self.forget_route(&app_id),

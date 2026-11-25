@@ -2,15 +2,7 @@
 // App state: the core's snapshot kept live by events, plus connection status,
 // toasts and a little UI state. `applyEvent` is the pure heart of it.
 
-import type {
-  Device,
-  DeviceId,
-  Event,
-  NoticeLevel,
-  SavedRoute,
-  Stream,
-  StreamId,
-} from "@boombox/protocol";
+import type { Device, DeviceId, Event, FirewallStatus, NoticeLevel, SavedRoute, Stream, StreamId } from "@boombox/protocol";
 import { PROTOCOL_VERSION } from "@boombox/protocol";
 import { create } from "zustand";
 
@@ -25,8 +17,18 @@ export interface Toast {
 
 export type PairingState =
   | { status: "closed" }
-  | { status: "loading"; requestedAt: number }
-  | { status: "ready"; url: string; qrSvg: string; expiresAt: number }
+  /** `paired`: the phone that just used the previous code, still shown while the next one loads. */
+  | { status: "loading"; requestedAt: number; paired?: string | null }
+  | {
+      status: "ready";
+      url: string;
+      qrSvg: string;
+      expiresAt: number;
+      /** False when the computer has no network address phones could use. */
+      onNetwork: boolean;
+      firewall: FirewallStatus | null;
+      paired: string | null;
+    }
   | { status: "failed"; message: string };
 
 /**
@@ -204,8 +206,19 @@ export function applyEvent(state: CoreState, event: Event, now: number = Date.no
           url: event.url,
           qrSvg: event.qr_svg,
           expiresAt: now + event.expires_in_secs * 1000,
+          onNetwork: event.on_network,
+          firewall: event.firewall,
+          paired: "paired" in state.pairing ? (state.pairing.paired ?? null) : null,
         },
       };
+
+    case "client_paired":
+      // With the pairing sheet open it shows the name (and lib/client fetches
+      // a fresh code for the next phone); otherwise a toast says so.
+      if (state.pairing.status === "ready" || state.pairing.status === "loading") {
+        return { ...state, pairing: { ...state.pairing, paired: event.name } };
+      }
+      return addToast(state, "info", `${event.name} is paired.`, now);
 
     case "ack":
       // Settled by the connection's promise.
@@ -240,6 +253,8 @@ export interface AppState extends CoreState {
   status: ConnectionStatus;
   /** Set while the page is exchanging a `/pair?code=` for a token. */
   pairingIn: { phase: "idle" } | { phase: "working" } | { phase: "failed"; message: string };
+  /** Just paired in a phone's browser: offer to put Boom Box on the home screen. */
+  getApp: boolean;
   /** The stream whose device picker is open, if any. */
   pickerStreamId: StreamId | null;
 
@@ -249,6 +264,7 @@ export interface AppState extends CoreState {
   dismissToast: (id: number) => void;
   setPairing: (pairing: PairingState) => void;
   setPairingIn: (p: AppState["pairingIn"]) => void;
+  setGetApp: (open: boolean) => void;
   openPicker: (streamId: StreamId) => void;
   closePicker: () => void;
   /** Forget everything from the core (e.g. after the token was rejected). */
@@ -259,6 +275,7 @@ export const useApp = create<AppState>()((set) => ({
   ...initialCoreState,
   status: "connecting",
   pairingIn: { phase: "idle" },
+  getApp: false,
   pickerStreamId: null,
 
   dispatch: (event) =>
@@ -275,6 +292,7 @@ export const useApp = create<AppState>()((set) => ({
   dismissToast: (id) => set((s) => removeToast(s, id)),
   setPairing: (pairing) => set({ pairing }),
   setPairingIn: (pairingIn) => set({ pairingIn }),
+  setGetApp: (getApp) => set({ getApp }),
   openPicker: (pickerStreamId) => set({ pickerStreamId }),
   closePicker: () => set({ pickerStreamId: null }),
   resetCore: () => set({ ...initialCoreState, pickerStreamId: null }),

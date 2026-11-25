@@ -158,9 +158,12 @@ async fn create_pairing_over_websocket() {
     let (mut ws, _) = h.client("Desktop").await;
     send_json(&mut ws, json!({"type": "create_pairing", "req_id": 2})).await;
     let url = match recv_event(&mut ws).await {
-        Some(Event::Pairing { url, expires_in_secs, qr_svg }) => {
+        Some(Event::Pairing { url, expires_in_secs, qr_svg, on_network, firewall }) => {
             assert_eq!(expires_in_secs, 300);
             assert!(qr_svg.contains("<svg"));
+            // Bound to loopback: no phone could reach this link.
+            assert!(!on_network);
+            assert_eq!(firewall, None);
             url
         }
         other => panic!("expected pairing, got {other:?}"),
@@ -172,6 +175,67 @@ async fn create_pairing_over_websocket() {
     let body = json!({"code": code, "name": "Pixel"}).to_string();
     let resp = http(h.addr, "POST", "/pair", Some(&body)).await;
     assert_eq!(resp.status, 200, "{}", resp.body);
+    // The desktop hears about it, to say so and show a fresh code.
+    recv_until(&mut ws, |e| matches!(e, Event::ClientPaired { name } if name == "Pixel")).await;
+}
+
+/// A firewall that answers like ufw (can't tell) and records what it was asked.
+struct FakeFirewall {
+    calls: std::sync::Mutex<Vec<(u16, std::net::IpAddr)>>,
+    cancel: bool,
+}
+
+impl boombox_core::network::Firewall for FakeFirewall {
+    fn status(&self, _port: u16, _ip: std::net::IpAddr) -> Option<boombox_core::network::FirewallStatus> {
+        Some(boombox_core::network::FirewallStatus { kind: boombox_core::network::FirewallKind::Ufw, phones_allowed: None })
+    }
+    fn allow_phones(&self, port: u16, ip: std::net::IpAddr) -> Result<String, boombox_core::network::FirewallError> {
+        self.calls.lock().unwrap().push((port, ip));
+        if self.cancel { Err(boombox_core::network::FirewallError::Cancelled) } else { Ok("192.168.1.0/24".into()) }
+    }
+}
+
+async fn pairing_firewall(ws: &mut Ws, req_id: u32) -> (bool, Option<boombox_core::network::FirewallStatus>) {
+    send_json(ws, json!({"type": "create_pairing", "req_id": req_id})).await;
+    match recv_event(ws).await {
+        Some(Event::Pairing { on_network, firewall, .. }) => (on_network, firewall),
+        other => panic!("expected pairing, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn desktop_opens_the_firewall_for_phones() {
+    use boombox_core::network::{FirewallKind, FirewallStatus};
+    let fw = std::sync::Arc::new(FakeFirewall { calls: Default::default(), cancel: false });
+    let h = start_with(Options { public_host: Some("192.168.1.40".into()), firewall: Some(fw.clone()), ..Default::default() }).await;
+    let (mut ws, _) = h.client("Desktop").await;
+
+    let (on_network, firewall) = pairing_firewall(&mut ws, 1).await;
+    assert!(on_network);
+    assert_eq!(firewall, Some(FirewallStatus { kind: FirewallKind::Ufw, phones_allowed: None }));
+    recv_until(&mut ws, |e| matches!(e, Event::Ack { req_id: 1 })).await;
+
+    send_json(&mut ws, json!({"type": "allow_phones", "req_id": 2})).await;
+    recv_until(&mut ws, |e| matches!(e, Event::Ack { req_id: 2 })).await;
+    assert_eq!(*fw.calls.lock().unwrap(), vec![(h.addr.port(), "192.168.1.40".parse().unwrap())]);
+
+    // ufw can't be asked, but Boom Box remembers it opened it for this address.
+    let (_, firewall) = pairing_firewall(&mut ws, 3).await;
+    assert_eq!(firewall, Some(FirewallStatus { kind: FirewallKind::Ufw, phones_allowed: Some(true) }));
+}
+
+#[tokio::test]
+async fn closing_the_password_prompt_changes_nothing() {
+    let fw = std::sync::Arc::new(FakeFirewall { calls: Default::default(), cancel: true });
+    let h = start_with(Options { public_host: Some("192.168.1.40".into()), firewall: Some(fw), ..Default::default() }).await;
+    let (mut ws, _) = h.client("Desktop").await;
+    send_json(&mut ws, json!({"type": "allow_phones", "req_id": 4})).await;
+    match recv_until(&mut ws, |e| matches!(e, Event::Error { req_id: Some(4), .. })).await {
+        Event::Error { message, .. } => assert!(message.contains("password prompt was closed"), "{message}"),
+        _ => unreachable!(),
+    }
+    let (_, firewall) = pairing_firewall(&mut ws, 5).await;
+    assert_eq!(firewall.and_then(|f| f.phones_allowed), None);
 }
 
 #[tokio::test]

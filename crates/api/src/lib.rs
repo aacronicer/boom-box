@@ -22,13 +22,14 @@ mod pairing;
 mod ws;
 
 use std::future::Future;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
+use boombox_core::network::{Firewall, FirewallError, FirewallStatus};
 use boombox_core::{Engine, Store};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
@@ -68,7 +69,12 @@ pub(crate) struct Inner {
     local_token: Mutex<()>,
     /// Port of the last successful [`ApiServer::bind`], 0 before that.
     bound_port: AtomicU16,
+    /// This OS's firewall, if the daemon knows how to talk to it.
+    firewall: OnceLock<Arc<dyn Firewall>>,
 }
+
+/// Settings key: the LAN IP the firewall was opened for (ufw can't be asked).
+const FIREWALL_ALLOWED_IP: &str = "firewall.allowed_ip";
 
 /// Cheap-to-clone handle to the API server.
 #[derive(Clone)]
@@ -86,8 +92,72 @@ impl ApiServer {
                 pairing: Mutex::new(PairingCodes::new(auth::PAIRING_TTL)),
                 local_token: Mutex::new(()),
                 bound_port: AtomicU16::new(0),
+                firewall: OnceLock::new(),
             }),
         }
+    }
+
+    /// Lets the server check and open this OS's firewall for phones.
+    pub fn with_firewall(self, firewall: Arc<dyn Firewall>) -> Self {
+        let _ = self.inner.firewall.set(firewall);
+        self
+    }
+
+    /// This computer's address on the local network, as phones see it;
+    /// `None` when it has none (only loopback), so phones can't connect.
+    pub(crate) fn lan_ip(&self) -> Option<IpAddr> {
+        let config = &self.inner.config;
+        let host = pairing::pairing_host(config.public_host.as_deref(), config.bind);
+        match host.parse::<IpAddr>() {
+            Ok(ip) if ip.is_loopback() || ip.is_unspecified() => None,
+            Ok(ip) => Some(ip),
+            // A host name (`--public-host`): phones use that; the firewall
+            // still guards the LAN address.
+            Err(_) => Some(pairing::primary_lan_ip()).filter(|ip| !ip.is_loopback()),
+        }
+    }
+
+    /// Whether phones can reach this computer: on a network at all, and what
+    /// the firewall does. Runs firewall commands off the async workers.
+    pub(crate) async fn network_status(&self) -> (bool, Option<FirewallStatus>) {
+        let Some(ip) = self.lan_ip() else { return (false, None) };
+        let port = self.inner.bound_port.load(Ordering::Relaxed);
+        let Some(fw) = self.inner.firewall.get().cloned() else { return (true, None) };
+        let status = tokio::task::spawn_blocking(move || fw.status(port, ip)).await.ok().flatten();
+        let status = status.map(|mut s| {
+            // ufw can't be asked without admin rights; remember what we opened.
+            if s.phones_allowed.is_none() {
+                let remembered = self.inner.store.setting(FIREWALL_ALLOWED_IP).ok().flatten();
+                if remembered.as_deref() == Some(ip.to_string().as_str()) {
+                    s.phones_allowed = Some(true);
+                }
+            }
+            s
+        });
+        (true, status)
+    }
+
+    /// Opens the firewall to phones on the local network (the OS asks the
+    /// user). Returns the network opened, e.g. `192.168.1.0/24`.
+    pub(crate) async fn allow_phones(&self) -> Result<String, FirewallError> {
+        let ip = self
+            .lan_ip()
+            .ok_or_else(|| FirewallError::Failed("This computer isn't connected to a network.".into()))?;
+        let fw = self
+            .inner
+            .firewall
+            .get()
+            .cloned()
+            .ok_or_else(|| FirewallError::Failed("Boom Box can't change this system's firewall.".into()))?;
+        let port = self.inner.bound_port.load(Ordering::Relaxed);
+        let opened = tokio::task::spawn_blocking(move || fw.allow_phones(port, ip))
+            .await
+            .map_err(|e| FirewallError::Failed(e.to_string()))??;
+        if let Err(e) = self.inner.store.set_setting(FIREWALL_ALLOWED_IP, Some(&ip.to_string())) {
+            warn!("remembering the firewall rule failed: {e}");
+        }
+        info!(network = %opened, port, "firewall opened to phones");
+        Ok(opened)
     }
 
     /// Changes how long new pairing codes stay valid (default 5 minutes).

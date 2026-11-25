@@ -78,7 +78,9 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 
 ## Phone remote
 
-- **Pairing screen** (not paired yet): the two camera steps, then a **SCAN QR** key (main key, red band) for a phone that already has Boom Box on its home screen: it opens the camera, reads the code from the photo and pairs without leaving the app.
+- **Pair phone dialog** (desktop): under the title, a Wi-Fi note (*the phone must be on the same Wi-Fi*; a red one if the computer has no network at all); if a firewall blocks or may block phones, a red note with **ALLOW PHONES ON THIS NETWORK** (desktop window only; the OS asks for the password); after a phone pairs, a green note *“iPhone · Safari is paired”* and a fresh code for its home-screen app.
+- **Get the Boom Box app** (phone, right after pairing in the browser): numbered steps for this phone (iOS: Share → Add to Home Screen, open it, Scan QR the new code, because iOS home-screen apps have their own storage; Android: menu → Add to Home screen, already connected), an INSTALL key where the browser offers one, DONE, and *Keep using the browser*.
+- **Pairing screen** (not paired yet): the two camera steps, then a **SCAN QR** key; in the home-screen app it leads with *Scan the code on your computer* and a full-width SCAN QR instead (main key, red band) for a phone that already has Boom Box on its home screen: it opens the camera, reads the code from the photo and pairs without leaving the app.
 - **Link lost** strip: on touch screens it carries a **NEW CODE** key, for when the computer moved to another address.
 - **Install tip** (phones in a browser tab, until installed or dismissed): a display-glass strip, `PUT BOOM BOX ON YOUR HOME SCREEN`, with an INSTALL key where the browser offers one, otherwise where Add to Home Screen is on that phone; a ✕ key hides it for good.
 - Home-screen icon: the boom box mark, full-bleed PNG for iOS (180 px) and Android maskable (512 px).

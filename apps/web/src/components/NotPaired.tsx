@@ -2,6 +2,7 @@
 // Shown when this browser has no valid token: the boom box, switched off,
 // with the pairing steps on the console.
 
+import { isInstalled } from "../lib/install";
 import { useApp } from "../store";
 import { Badge, BoomboxShell, Dial, Panel, VuMeters } from "./Boombox";
 import { DialReadout } from "./Header";
@@ -12,9 +13,16 @@ const STEPS = [
   "Point this phone's camera at the QR code and open the link.",
 ];
 
+/** In the home-screen app the camera-app route would leave the app: scan from here instead. */
+const APP_STEPS = [
+  "On your computer, open Boom Box and press Pair phone.",
+  "Press Scan QR below and take a photo of the code.",
+];
+
 export function NotPaired() {
   const pairingIn = useApp((s) => s.pairingIn);
   const working = pairingIn.phase === "working";
+  const app = isInstalled();
 
   const top = (
     <div className="flex min-w-0 flex-col gap-3">
@@ -39,7 +47,9 @@ export function NotPaired() {
               </div>
             ) : (
               <>
-                <h2 className="text-[20px] leading-tight font-semibold">Connect this phone</h2>
+                <h2 className="text-[20px] leading-tight font-semibold">
+                  {app ? "Scan the code on your computer" : "Connect this phone"}
+                </h2>
                 <p className="mt-2 text-[15px] text-ink-2">
                   Boom Box sends every app's sound to the speaker or headphones you pick. Pair this phone once to
                   control it from here.
@@ -53,7 +63,7 @@ export function NotPaired() {
                 )}
 
                 <ol className="mt-5 divide-y divide-rule">
-                  {STEPS.map((text, i) => (
+                  {(app ? APP_STEPS : STEPS).map((text, i) => (
                     <li key={text} className="flex items-baseline gap-4 py-3.5">
                       <span className="vfd text-[14px]">{String(i + 1).padStart(2, "0")}</span>
                       <span className="text-[15px] leading-snug">{text}</span>
@@ -62,12 +72,18 @@ export function NotPaired() {
                 </ol>
 
                 {/* Already have Boom Box on the home screen? Scan from here, no browser trip. */}
-                <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-rule pt-4">
-                  <ScanKey className="key-main" />
-                  <p className="min-w-[12rem] flex-1 text-[13px] leading-snug text-ink-2">
-                    Using the Boom Box app on this phone? Press Scan QR and take a photo of the code.
-                  </p>
-                </div>
+                {app ? (
+                  <div className="mt-5">
+                    <ScanKey className="key-main h-12 w-full text-[15px]" />
+                  </div>
+                ) : (
+                  <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-rule pt-4">
+                    <ScanKey className="key-main" />
+                    <p className="min-w-[12rem] flex-1 text-[13px] leading-snug text-ink-2">
+                      Using the Boom Box app on this phone? Press Scan QR and take a photo of the code.
+                    </p>
+                  </div>
+                )}
 
                 <p className="mt-4 text-[13px] text-ink-2">
                   Were you paired before? The computer may have removed this phone. Scan a new code to reconnect.

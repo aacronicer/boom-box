@@ -21,6 +21,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { BoomboxShell, Panel, VuMeters } from "./components/Boombox";
 import { DeviceCard } from "./components/DeviceCard";
+import { GetAppSheet } from "./components/GetAppSheet";
 import { InstallHint } from "./components/InstallHint";
 import { DevicePicker } from "./components/DevicePicker";
 import { Header } from "./components/Header";
@@ -194,6 +195,7 @@ function Dashboard() {
       <Toasts />
       <DevicePicker />
       <PairingModal />
+      <GetAppSheet />
     </DndContext>
   );
 }

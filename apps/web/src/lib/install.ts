@@ -40,6 +40,29 @@ export function platformOf(userAgent: string, maxTouchPoints = 0): Platform {
   return "other";
 }
 
+/**
+ * What happens after adding to the home screen. iOS gives a home-screen app
+ * its own storage, so it starts unpaired and scans a fresh code; Android's
+ * shortcut shares the browser's, so it is already connected.
+ */
+export function afterInstall(platform: Platform): "scan" | "ready" {
+  return platform === "ios" ? "scan" : "ready";
+}
+
+const HOME_SCREEN_APP = "Home screen app";
+
+/** This device's name for the computer's list; the home-screen app is told apart from the browser. */
+export function clientName(browserName: string, installed: boolean): string {
+  if (!installed) return browserName;
+  const device = browserName.split(" · ")[0] ?? browserName;
+  return `${device} · ${HOME_SCREEN_APP}`;
+}
+
+/** Whether a paired client's name is a home-screen app (see `clientName`). */
+export function isHomeScreenApp(name: string): boolean {
+  return name.endsWith(` · ${HOME_SCREEN_APP}`);
+}
+
 /** Where "Add to Home Screen" lives in this phone's browser. */
 export function installSteps(platform: Platform, userAgent: string): string {
   if (platform === "ios") {
@@ -74,6 +97,12 @@ export function shouldOfferInstall(state: { installed: boolean; touch: boolean; 
   return !state.installed && state.touch && !state.dismissed;
 }
 
+/** Right after pairing: a phone, in a browser tab, that hasn't said no. */
+export function wantsGetApp(): boolean {
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  return shouldOfferInstall({ installed: isInstalled(), touch, dismissed: readItem(DISMISS_KEY) === "dismissed" });
+}
+
 /** The install hint's state, re-rendered when the browser offers its prompt. */
 export function useInstall() {
   const [, bump] = useState(0);
@@ -87,6 +116,7 @@ export function useInstall() {
   return {
     offer: shouldOfferInstall({ installed: isInstalled(), touch, dismissed }),
     canPrompt: deferred !== null,
+    platform: platformOf(navigator.userAgent, navigator.maxTouchPoints),
     steps: installSteps(platformOf(navigator.userAgent, navigator.maxTouchPoints), navigator.userAgent),
     prompt: async () => {
       const e = deferred;

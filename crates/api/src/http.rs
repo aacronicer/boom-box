@@ -11,7 +11,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
-use boombox_core::protocol::PROTOCOL_VERSION;
+use boombox_core::protocol::{Event, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tower_http::services::{ServeDir, ServeFile};
@@ -151,6 +151,8 @@ async fn pair_handler(
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, "could not save the pairing");
     }
     info!(%peer, client = %name, "paired a new client");
+    // The pairing dialog says so and shows a fresh code for the next phone.
+    state.api.inner.engine.announce(Event::ClientPaired { name: name.clone() });
     let body = PairResponse { token, server_name: state.api.inner.config.server_name.clone() };
     ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }

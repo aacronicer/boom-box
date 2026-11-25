@@ -175,7 +175,7 @@ The core watches devices and apps, keeps a routing table and enforces it through
 
 ## Protocol
 
-All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **4** (v2: routes target a set of devices; v3: `network` device kind, `Device.bluetooth_adapter`, `Device.latency_ms`; v4: `watch_levels` / `levels` for the VU meters). Clients compare `welcome.protocol_version` with their own and ask the user to restart on a mismatch.
+All clients speak JSON over one WebSocket to the core. The types live in `crates/core/src/protocol.rs` and are generated into `packages/protocol` (`cd packages/protocol && bun run generate`). Every message is an object with a `"type"` field; ids are strings. Protocol version: **5** (v2: routes target a set of devices; v3: `network` device kind, `Device.bluetooth_adapter`, `Device.latency_ms`; v4: `watch_levels` / `levels` for the VU meters; v5: `pairing.on_network` / `pairing.firewall`, `client_paired`, `allow_phones`). Clients compare `welcome.protocol_version` with their own and ask the user to restart on a mismatch.
 
 **Discovery.** The core advertises an mDNS service (`_boombox._tcp`) with the machine name and API port, TXT records `version` (app version) and `proto` (protocol version). Not advertised when bound to loopback.
 
@@ -213,6 +213,7 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `media` | `stream_id`, `action`: `play`, `pause`, `play_pause`, `next`, `previous` |
 | `set_fallback` | `device_id` or `null` (OS default) |
 | `create_pairing` | — (answered with `pairing`) |
+| `allow_phones` | — Open this computer's firewall to phones on the local network (TCP port of the core, local subnet only) through the OS's permission prompt. Only accepted over loopback, i.e. from the desktop window; a phone gets `error`. Linux: ufw or firewalld via `pkexec` (`crates/backend-linux/src/firewall.rs`) |
 | `watch_levels` | `on` (bool). Start/stop receiving `levels` on this connection; off by default. The web UI turns it on while its window is visible |
 | `play_media` | `source` (file or URL), `device_id` *(phase 3, not yet defined)* |
 | `apply_profile` / `save_profile` | `profile_id` / `name` *(phase 3, not yet defined)* |
@@ -233,7 +234,8 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `routes_changed` | `routes`: the full saved-routes table |
 | `fallback_changed` | `device_id` or `null` |
 | `notice` | `level` (`info`/`warning`/`error`), `text`: toast, e.g. a fallback move or an offline device |
-| `pairing` | `url`, `expires_in_secs`, `qr_svg` (only to the requester) |
+| `pairing` | `url`, `expires_in_secs`, `qr_svg`, `on_network` (false: the computer has no LAN address, no phone can reach the link), `firewall` (`null`, or `{kind: ufw/firewalld/windows, phones_allowed: true/false/null}`; `null` = can't tell, e.g. ufw's rules need root, but a rule Boom Box added is remembered). Only to the requester |
+| `client_paired` | `name` of a phone/browser that just paired, to every client. The pairing sheet shows it and fetches a fresh code (so the home-screen app can pair next); otherwise a toast |
 | `levels` | `left`, `right`: 0–100, RMS over ~50 ms, linear in dB from −60 dBFS (0) to 0 dBFS (100). ~20 per second while something plays, only to clients that sent `watch_levels {on: true}`. Linux: a passive capture of each busy output's monitor while anyone watches; the loudest output wins |
 | `ack` / `error` | `req_id` / `req_id`, `message` (only to the requester) |
 

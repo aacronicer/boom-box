@@ -23,12 +23,14 @@ Packages are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
 
 ## Phone remote
 
-On the computer press **Pair phone**, then point the phone's camera at the QR code
-and open the link. To keep Boom Box on the phone, use the browser's **Add to Home
-Screen** (the app shows where it is). Next time, open Boom Box from the home
-screen and press **Scan QR** to pair with a new code, or switch computers,
-without leaving the app. Phone and computer must be on the same network, and
-the computer's firewall must allow TCP port 47800 from it.
+1. On the computer press **Pair phone**. The phone must be on the same Wi-Fi.
+   If a firewall is in the way, the dialog says so and **Allow phones on this
+   network** opens it (your password, the system's own prompt).
+2. Point the phone's camera at the QR code and open the link: the phone is paired
+   and can control Boom Box from the browser right away.
+3. Optional: Boom Box shows how to add it to the home screen. Open it from there
+   and, if it asks, press **Scan QR** and photograph the fresh code on the
+   computer. The home-screen app also uses Scan QR to switch computers.
 
 ## Run the desktop app (Linux)
 
