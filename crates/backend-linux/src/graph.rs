@@ -136,6 +136,21 @@ impl NodeEntry {
     }
 }
 
+/// A sound card's active output route (the port in use, e.g. speakers or
+/// headphones). Cards keep their real volume here: it is what the desktop's
+/// volume control, the keyboard keys and `wpctl` show and change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RouteEntry {
+    /// `SPA_PARAM_ROUTE_index`: which route of the card.
+    pub index: i32,
+    /// `SPA_PARAM_ROUTE_device`: the card profile device it serves, matched
+    /// against a sink's `card.profile.device`.
+    pub device: i32,
+    /// Linear per-channel volumes from the route's props.
+    pub volumes: Vec<f32>,
+    pub mute: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkEntry {
     pub output_node: u32,
@@ -148,6 +163,8 @@ pub struct Graph {
     pub nodes: BTreeMap<u32, NodeEntry>,
     /// PipeWire `Device` objects (sound cards, Bluetooth devices) by global id.
     pub devices: BTreeMap<u32, Props>,
+    /// Active output routes of each PipeWire `Device`, by its global id.
+    pub routes: BTreeMap<u32, Vec<RouteEntry>>,
     pub links: BTreeMap<u32, LinkEntry>,
     /// `node.name` of the default sink, from the `default` metadata.
     pub default_sink: Option<String>,
@@ -207,6 +224,26 @@ impl Graph {
             .collect()
     }
 
+    /// The card route a sink's volume lives on, if it has one: the `Device`
+    /// global id and the route. Sinks without one (Bluetooth without hardware
+    /// volume, network and virtual sinks) keep their volume on the node.
+    pub fn sink_route(&self, n: &NodeEntry) -> Option<(u32, &RouteEntry)> {
+        let device: u32 = n.prop("device.id")?.parse().ok()?;
+        let profile_device: i32 = n.prop("card.profile.device")?.parse().ok()?;
+        let route = self.routes.get(&device)?.iter().find(|r| r.device == profile_device)?;
+        (!route.volumes.is_empty()).then_some((device, route))
+    }
+
+    /// A sink's real volume and mute: its card route's when it has one (the
+    /// node's own `channelVolumes` can then differ, e.g. a software part),
+    /// otherwise the node's.
+    pub fn sink_volume<'a>(&'a self, n: &'a NodeEntry) -> (&'a [f32], bool) {
+        match self.sink_route(n) {
+            Some((_, route)) => (&route.volumes, route.mute),
+            None => (&n.volumes, n.mute),
+        }
+    }
+
     pub fn sink(&self, id: &DeviceId) -> Option<&NodeEntry> {
         self.nodes.values().find(|n| n.is_sink() && n.prop("node.name") == Some(id.as_str()))
     }
@@ -242,8 +279,8 @@ impl Graph {
                     kind,
                     connected: true,
                     is_default: self.default_sink.as_deref() == Some(name),
-                    volume: level_from_linear(&n.volumes),
-                    muted: n.mute,
+                    volume: level_from_linear(self.sink_volume(n).0),
+                    muted: self.sink_volume(n).1,
                     bluetooth_adapter: if kind == DeviceKind::Bluetooth {
                         bluetooth_adapter(&n.props, card_props)
                     } else {
@@ -600,6 +637,26 @@ mod tests {
         // Someone playing their own file with pw-play is still an app.
         g.nodes.insert(97, stream(97, &[("media.name", "/home/me/Music/song.flac"), ("media.role", "Music")]));
         assert!(g.streams().iter().any(|s| s.node_id == 97));
+    }
+
+    #[test]
+    fn card_volume_comes_from_the_active_route() {
+        let mut g = sample();
+        g.nodes.get_mut(&45).unwrap().props.insert("card.profile.device".into(), "7".into());
+        // As found on the dev machine: the node's own volume drifted to 0.157
+        // (54) while the card's route, the real volume, stayed at 0.857 (95).
+        g.nodes.get_mut(&45).unwrap().volumes = vec![0.157_464, 0.157_464];
+        g.routes.insert(34, vec![
+            RouteEntry { index: 2, device: 6, volumes: vec![0.1, 0.1], mute: false },
+            RouteEntry { index: 3, device: 7, volumes: vec![0.857_367, 0.857_367], mute: false },
+        ]);
+        let builtin = &g.devices()[0];
+        assert_eq!(builtin.volume, 95, "the route wins over the node");
+        let (dev, route) = g.sink_route(&g.nodes[&45]).unwrap();
+        assert_eq!((dev, route.index, route.device), (34, 3, 7));
+        // No route for the Bluetooth sink: its node volume is the volume.
+        assert!(g.sink_route(&g.nodes[&82]).is_none());
+        assert_eq!(g.devices()[1].volume, 60);
     }
 
     #[test]

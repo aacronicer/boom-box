@@ -41,7 +41,7 @@ use tracing::{debug, info, warn};
 
 use crate::graph::{
     Graph, INTERNAL_PROP, Latency, LinkEntry, MEDIA_CLASS_PLAYBACK, MEDIA_CLASS_SINK, NodeEntry,
-    Props, group_name,
+    Props, RouteEntry, group_name,
 };
 use crate::meter::Meters;
 use crate::pw_module::Module;
@@ -179,6 +179,38 @@ fn parse_props(pod: &Pod) -> Option<(Option<Vec<f32>>, Option<bool>)> {
     Some((volumes, mute))
 }
 
+/// Reads one `Route` param object; `None` unless it is an output route with props.
+fn parse_route(pod: &Pod) -> Option<RouteEntry> {
+    let (_, value) = PodDeserializer::deserialize_any_from(pod.as_bytes()).ok()?;
+    let Value::Object(obj) = value else { return None };
+    let (mut index, mut device, mut output, mut volumes, mut mute) = (None, None, false, None, false);
+    for p in obj.properties {
+        match (p.key, p.value) {
+            (pw::spa::sys::SPA_PARAM_ROUTE_index, Value::Int(i)) => index = Some(i),
+            (pw::spa::sys::SPA_PARAM_ROUTE_device, Value::Int(d)) => device = Some(d),
+            (pw::spa::sys::SPA_PARAM_ROUTE_direction, Value::Id(Id(d))) => {
+                output = d == pw::spa::sys::SPA_DIRECTION_OUTPUT;
+            }
+            (pw::spa::sys::SPA_PARAM_ROUTE_props, Value::Object(props)) => {
+                for q in props.properties {
+                    match (q.key, q.value) {
+                        (pw::spa::sys::SPA_PROP_channelVolumes, Value::ValueArray(ValueArray::Float(v))) => {
+                            volumes = Some(v);
+                        }
+                        (pw::spa::sys::SPA_PROP_mute, Value::Bool(b)) => mute = b,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if !output {
+        return None;
+    }
+    Some(RouteEntry { index: index?, device: device?, volumes: volumes?, mute })
+}
+
 /// Reads one `Latency` param object: its direction and minimum latency.
 fn parse_latency(pod: &Pod) -> Option<(u32, Latency)> {
     let (_, value) = PodDeserializer::deserialize_any_from(pod.as_bytes()).ok()?;
@@ -240,6 +272,34 @@ fn volume_pod(channels: usize, linear: f32) -> Option<Vec<u8>> {
             flags: PropertyFlags::empty(),
             value: Value::ValueArray(ValueArray::Float(vec![linear; channels.max(1)])),
         }],
+    };
+    PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(obj))
+        .ok()
+        .map(|(cursor, _)| cursor.into_inner())
+}
+
+/// A `Route` param that sets the volume of a card's route, the way the
+/// desktop's volume control does (and `save` so the card remembers it).
+fn route_volume_pod(index: i32, device: i32, channels: usize, linear: f32) -> Option<Vec<u8>> {
+    let props = Object {
+        type_: SpaTypes::ObjectParamProps.as_raw(),
+        id: ParamType::Route.as_raw(),
+        properties: vec![Property {
+            key: pw::spa::sys::SPA_PROP_channelVolumes,
+            flags: PropertyFlags::empty(),
+            value: Value::ValueArray(ValueArray::Float(vec![linear; channels.max(1)])),
+        }],
+    };
+    let prop = |key, value| Property { key, flags: PropertyFlags::empty(), value };
+    let obj = Object {
+        type_: SpaTypes::ObjectParamRoute.as_raw(),
+        id: ParamType::Route.as_raw(),
+        properties: vec![
+            prop(pw::spa::sys::SPA_PARAM_ROUTE_index, Value::Int(index)),
+            prop(pw::spa::sys::SPA_PARAM_ROUTE_device, Value::Int(device)),
+            prop(pw::spa::sys::SPA_PARAM_ROUTE_props, Value::Object(props)),
+            prop(pw::spa::sys::SPA_PARAM_ROUTE_save, Value::Bool(true)),
+        ],
     };
     PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(obj))
         .ok()
@@ -422,6 +482,7 @@ fn run(
                     };
                     let id = obj.id;
                     let (st_info, tx_info) = (st.clone(), tx.clone());
+                    let (st_param, tx_param) = (st.clone(), tx.clone());
                     let listener = device
                         .add_listener_local()
                         .info(move |info| {
@@ -433,7 +494,23 @@ fn run(
                                 publish(&st_info, &tx_info);
                             }
                         })
+                        // Active routes carry a card's real volume (see graph::RouteEntry).
+                        .param(move |_seq, kind, _index, _next, pod| {
+                            if kind != ParamType::Route {
+                                return;
+                            }
+                            let Some(route) = pod.and_then(parse_route) else { return };
+                            {
+                                let mut s = st_param.borrow_mut();
+                                let routes = s.graph.routes.entry(id).or_default();
+                                // One active route per card profile device.
+                                routes.retain(|r| r.device != route.device);
+                                routes.push(route);
+                            }
+                            publish(&st_param, &tx_param);
+                        })
                         .register();
+                    device.subscribe_params(&[ParamType::Route]);
                     let mut s = st.borrow_mut();
                     s.graph.devices.insert(id, props);
                     s.devices.insert(id, (device, listener));
@@ -522,6 +599,7 @@ fn run(
                     s.graph.nodes.remove(&id);
                     s.nodes.remove(&id);
                     s.graph.devices.remove(&id);
+                    s.graph.routes.remove(&id);
                     s.devices.remove(&id);
                     s.graph.links.remove(&id);
                     if s.metadata.as_ref().is_some_and(|(mid, _, _)| *mid == id) {
@@ -641,6 +719,21 @@ fn run(
             }
             Cmd::SetVolume { node, channels, linear } => {
                 let s = st.borrow();
+                // A card's speakers: change the route's volume, like the desktop does.
+                // Setting the node there only adds a hidden software volume.
+                if let Some((device, route)) = s.graph.nodes.get(&node).and_then(|n| s.graph.sink_route(n)) {
+                    let Some((proxy, _)) = s.devices.get(&device) else {
+                        return warn!(device, "volume for unknown card");
+                    };
+                    match route_volume_pod(route.index, route.device, route.volumes.len(), linear) {
+                        Some(bytes) => match Pod::from_bytes(&bytes) {
+                            Some(pod) => proxy.set_param(ParamType::Route, 0, pod),
+                            None => warn!("invalid route volume pod"),
+                        },
+                        None => warn!("could not serialize route volume pod"),
+                    }
+                    return;
+                }
                 let Some((proxy, _)) = s.nodes.get(&node) else {
                     return warn!(node, "volume for unknown node");
                 };
@@ -674,6 +767,56 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn route_volume_pod_is_what_the_desktop_sends() {
+        let bytes = route_volume_pod(3, 7, 2, 0.5).unwrap();
+        let (_, Value::Object(obj)) = PodDeserializer::deserialize_any_from(&bytes).unwrap() else { panic!() };
+        assert_eq!(obj.type_, SpaTypes::ObjectParamRoute.as_raw());
+        let get = |k| obj.properties.iter().find(|p| p.key == k).map(|p| p.value.clone());
+        assert_eq!(get(pw::spa::sys::SPA_PARAM_ROUTE_index), Some(Value::Int(3)));
+        assert_eq!(get(pw::spa::sys::SPA_PARAM_ROUTE_device), Some(Value::Int(7)));
+        assert_eq!(get(pw::spa::sys::SPA_PARAM_ROUTE_save), Some(Value::Bool(true)));
+        let Some(Value::Object(props)) = get(pw::spa::sys::SPA_PARAM_ROUTE_props) else { panic!() };
+        assert_eq!(props.properties[0].value, Value::ValueArray(ValueArray::Float(vec![0.5, 0.5])));
+    }
+
+    #[test]
+    fn output_routes_are_parsed_and_input_routes_skipped() {
+        let route = |direction: u32| {
+            let props = Object {
+                type_: SpaTypes::ObjectParamProps.as_raw(),
+                id: ParamType::Route.as_raw(),
+                properties: vec![
+                    Property { key: pw::spa::sys::SPA_PROP_mute, flags: PropertyFlags::empty(), value: Value::Bool(false) },
+                    Property {
+                        key: pw::spa::sys::SPA_PROP_channelVolumes,
+                        flags: PropertyFlags::empty(),
+                        value: Value::ValueArray(ValueArray::Float(vec![0.857_367, 0.857_367])),
+                    },
+                ],
+            };
+            let prop = |key, value| Property { key, flags: PropertyFlags::empty(), value };
+            let obj = Object {
+                type_: SpaTypes::ObjectParamRoute.as_raw(),
+                id: ParamType::Route.as_raw(),
+                properties: vec![
+                    prop(pw::spa::sys::SPA_PARAM_ROUTE_index, Value::Int(3)),
+                    prop(pw::spa::sys::SPA_PARAM_ROUTE_direction, Value::Id(Id(direction))),
+                    prop(pw::spa::sys::SPA_PARAM_ROUTE_device, Value::Int(7)),
+                    prop(pw::spa::sys::SPA_PARAM_ROUTE_props, Value::Object(props)),
+                ],
+            };
+            PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(obj)).unwrap().0.into_inner()
+        };
+        let out = route(pw::spa::sys::SPA_DIRECTION_OUTPUT);
+        assert_eq!(
+            parse_route(Pod::from_bytes(&out).unwrap()),
+            Some(RouteEntry { index: 3, device: 7, volumes: vec![0.857_367, 0.857_367], mute: false })
+        );
+        let input = route(pw::spa::sys::SPA_DIRECTION_INPUT);
+        assert_eq!(parse_route(Pod::from_bytes(&input).unwrap()), None);
+    }
 
     #[test]
     fn spa_strings_are_quoted_and_escaped() {
