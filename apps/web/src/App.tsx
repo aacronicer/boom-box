@@ -138,9 +138,11 @@ function Dashboard() {
 
           <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
             <Panel id="deck-title" title="Tape deck" note="Apps playing" hint="Drag a tape onto a speaker">
-              {/* One deck per app, side by side when the panel is wide enough
-                  (twin decks), stacked when it isn't. Sized by the panel, not the window. */}
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-4 py-4">
+              {/* One deck per app: two per row when the panel is wide enough (twin
+                  decks), one when it isn't. A deck alone on its row (the last of an
+                  odd count) spans it. Sized by the panel, not the window. */}
+              <div className="@container py-4">
+              <div className="grid grid-cols-1 gap-4 @min-[34rem]:grid-cols-2 [&>*]:min-w-0 @min-[34rem]:[&>*:nth-child(odd):last-child]:col-span-2">
                 {!hasSnapshot ? (
                   <>
                     <Placeholder />
@@ -153,6 +155,7 @@ function Dashboard() {
                 ) : (
                   streams.map((s, i) => <StreamCard key={s.id} stream={s} index={i} />)
                 )}
+              </div>
               </div>
             </Panel>
 

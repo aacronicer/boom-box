@@ -293,16 +293,14 @@
   /*
    * A cassette deck: a moulded bezel with the deck's name printed on top, a
    * smoked plastic door the tape sits behind, and a full-width row of piano
-   * keys under the door — the way tape decks sit on an 80s boom box.
+   * keys under the door — the way tape decks sit on an 80s boom box. A wide
+   * deck (one alone on its row) puts the door left and the controls right.
    */
   .deck {
     position: relative;
-    display: flex;
     min-width: 0;
-    flex-direction: column;
-    gap: 0.625rem;
-    width: 100%;
-    max-width: 30rem;
+    /* A deck lays itself out by its own width (see StreamCard). */
+    container-type: inline-size;
     padding: 0.625rem 0.625rem 0.75rem;
     border-radius: 10px;
     background: linear-gradient(180deg, #1d1d21, #141417);
@@ -314,6 +312,10 @@
   /* The door: dark tinted plastic with a chrome frame and a glassy sheen. */
   .deck-door {
     position: relative;
+    /* In a wide deck the door is as tall as the controls beside it: keep the tape centred. */
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     padding: 0.5rem;
     border-radius: 8px;
     background: #08080a;

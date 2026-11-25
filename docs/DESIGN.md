@@ -55,7 +55,7 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 - **Radio band (top of the body):** badge on the left; the **dial window** in the middle — a glass strip with an FM scale (88–108) and a red pointer, showing the server name and status (`ON AIR` lamp when connected, blinking when reconnecting); the **PAIR PHONE** piano key on the right.
 - **Speakers:** on wide screens (≥ 1024 px) two grille cabinets stand left and right of the console, as tall as it: a tweeter over a big woofer at the top and a second woofer at the bottom. On narrower screens a woofer flanks each VU meter in one grille strip at the top, and a plain grille strip closes off the bottom. A driver's chrome rim is 5% of its own width.
 - **VU meters:** two analogue needle meters (L/R) on a recessed meter bridge at the top of the console, with a `STEREO` lamp between them that lights while anything plays. The needles show the live output level of each side (see Motion). Still decorative for accessibility: they carry no information a screen reader needs.
-- **Tape deck (sources):** each playing app gets its own **cassette deck**, laid out like the twin decks of an 80s boom box: side by side when the panel fits two decks of ≥ 260 px, stacked otherwise (a deck is at most 480 px wide). Top to bottom:
+- **Tape deck (sources):** each playing app gets its own **cassette deck**, laid out like the twin decks of an 80s boom box: **at most two per row**, filling the row — two side by side when the panel is ≥ 544 px wide, one per row below that. A deck alone on its row (the last of an odd count, or a single app) spans the whole row, and once a deck is ≥ 576 px wide it puts the door on the left and the keys, volume and outputs on the right, so no half of a row is ever left empty. Top to bottom:
   - the bezel: `DECK A`, `DECK B`… printed on it, with a lamp and `PLAY` / `PAUSE` (`LIVE` for apps without media controls);
   - the **door**: smoked plastic in a thin chrome frame, with the tape behind it — hand-written label (app name), track line, two colour stripes picked per app, reels that turn while it plays. The tape is the drag handle;
   - the **key row**, full width under the door: `REW` · `PLAY`/`PAUSE` · `FF` · `ROUTE`, names printed on the deck above each key, keys side by side in one recessed slot. Apps without media controls keep the transport keys, disabled;
@@ -66,7 +66,7 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 ### Layout widths
 
 - The boom box is at most 1280 px wide, growing to 1760 px on screens ≥ 1536 px, where the tape deck and the speaker selector sit side by side.
-- Rows inside a panel lay out by the **panel's own width**, never the window's: decks fill an auto-fill grid of ≥ 260 px columns (twin decks when two fit); a speaker row puts name, volume and fallback on one line when its panel is ≥ 672 px wide (container query).
+- Rows inside a panel lay out by the **panel's own width**, never the window's (container queries): the deck grid has one or two columns (≥ 544 px), a lone last deck spans both, and a deck ≥ 576 px wide goes side by side inside; a speaker row puts name, volume and fallback on one line when its panel is ≥ 672 px wide (container query).
 - Checked at 360 – 1920 px: no control may overlap another or poke out of its panel.
 
 ## Controls

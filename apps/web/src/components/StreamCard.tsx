@@ -260,50 +260,56 @@ export const StreamCard = memo(function StreamCard({ stream, index = 0 }: { stre
       aria-label={`Deck ${deck}, ${stream.app_name}: ${title}${stream.media ? (playing ? ", playing" : ", paused") : ""}`}
       className={`deck transition-opacity ${isDragging ? "opacity-40" : ""}`}
     >
-      {/* Printed on the bezel: the deck's name and its PLAY lamp. */}
-      <div className="flex items-center gap-2 px-1" aria-hidden="true">
-        <span className="legend text-[11px] text-ink">Deck {deck}</span>
-        <span className="h-px flex-1 bg-rule" />
-        <span className={`lamp ${playing ? "lamp-on" : ""}`} />
-        <span className="legend text-[10px] text-ink-2">{stream.media ? (playing ? "Play" : "Pause") : "Live"}</span>
-      </div>
-
-      {/* The door, with the tape behind it. The tape is the drag handle. */}
-      <div className={`deck-door ${picking ? "outline-2 outline-offset-4 outline-accent" : ""}`}>
-        <div
-          {...listeners}
-          className="cursor-grab touch-manipulation select-none active:cursor-grabbing"
-          title="Drag onto a speaker to play only there"
-        >
-          <Cassette stream={stream} track={track} playing={playing} />
+      {/* Narrow: head, door, keys, volume, outputs stacked. Wide (a deck alone on
+          its row): the door on the left, the controls on the right. */}
+      <div className="grid grid-cols-1 gap-2.5 @min-[36rem]:grid-cols-2 @min-[36rem]:gap-x-4 [&>*]:min-w-0">
+        {/* Printed on the bezel: the deck's name and its PLAY lamp. */}
+        <div className="flex items-center gap-2 px-1 @min-[36rem]:col-span-2" aria-hidden="true">
+          <span className="legend text-[11px] text-ink">Deck {deck}</span>
+          <span className="h-px flex-1 bg-rule" />
+          <span className={`lamp ${playing ? "lamp-on" : ""}`} />
+          <span className="legend text-[10px] text-ink-2">{stream.media ? (playing ? "Play" : "Pause") : "Live"}</span>
         </div>
-      </div>
 
-      <DeckKeys stream={stream} picking={picking} onRoute={() => openPicker(stream.id)} />
-
-      <VolumePlate
-        value={stream.volume}
-        muted={stream.muted}
-        label={`${stream.app_name} volume`}
-        onChange={(level) => void command({ type: "set_volume", target: { stream: stream.id }, level })}
-      />
-
-      <div className="flex min-h-11 min-w-0 items-center gap-2.5 px-1">
-        <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
-          Out
-        </span>
-        <Outputs chips={chips} devices={devices} />
-        {route && (
-          <button
-            type="button"
-            onClick={() => void command({ type: "unroute", stream_id: stream.id })}
-            className="key key-square key-ghost -mr-2 ml-auto"
-            aria-label={`Reset ${stream.app_name} to the default speaker`}
-            title="Reset to default speaker"
+        {/* The door, with the tape behind it. The tape is the drag handle. */}
+        <div className={`deck-door ${picking ? "outline-2 outline-offset-4 outline-accent" : ""}`}>
+          <div
+            {...listeners}
+            className="cursor-grab touch-manipulation select-none active:cursor-grabbing"
+            title="Drag onto a speaker to play only there"
           >
-            <ResetIcon size={16} />
-          </button>
-        )}
+            <Cassette stream={stream} track={track} playing={playing} />
+          </div>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-2.5 @min-[36rem]:justify-center">
+          <DeckKeys stream={stream} picking={picking} onRoute={() => openPicker(stream.id)} />
+
+          <VolumePlate
+            value={stream.volume}
+            muted={stream.muted}
+            label={`${stream.app_name} volume`}
+            onChange={(level) => void command({ type: "set_volume", target: { stream: stream.id }, level })}
+          />
+
+          <div className="flex min-h-11 min-w-0 items-center gap-2.5 px-1">
+            <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
+              Out
+            </span>
+            <Outputs chips={chips} devices={devices} />
+            {route && (
+              <button
+                type="button"
+                onClick={() => void command({ type: "unroute", stream_id: stream.id })}
+                className="key key-square key-ghost -mr-2 ml-auto"
+                aria-label={`Reset ${stream.app_name} to the default speaker`}
+                title="Reset to default speaker"
+              >
+                <ResetIcon size={16} />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </article>
   );
