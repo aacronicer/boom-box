@@ -1,6 +1,6 @@
 # Boom Box — Development Reference
 
-As of 2026-11-23 · Owner: Aacronicer
+As of 2026-11-26 · Owner: Aacronicer
 
 > Source of truth for building Boom Box. Keep this file in the repo (`docs/BOOMBOX_REFERENCE.md`) and tick the **Progress tracker** as features land.
 > Visual flowchart: [Boom Box — How the App Works](https://claude.ai/artifact/J45dF1wkYDG9KLjFGzF5jU) · Editable doc: [Boom Box — Development Reference](https://claude.ai/artifact/NBzCTA6pKsXcS162aK5Wjs)
@@ -41,7 +41,7 @@ The MVP is per-app routing plus a phone remote; everything else builds on that c
 | Device discovery | Lists every output (Bluetooth, wired, USB) with live hotplug | MVP |
 | Stream discovery | Shows which apps are playing, with title, artwork and play state from OS media sessions | MVP |
 | Per-app routing | Drag a stream onto a device; independent volume per route | MVP |
-| Multi-device playback | Play one app on several devices at once, kept in sync (Linux: PipeWire combine-stream with latency compensation). Losing one device keeps the others playing | MVP |
+| Multi-device playback | Play one app on several devices at once, kept in sync (Linux: PipeWire combine-stream with latency compensation; Windows: Boom Box captures the app and plays copies itself). Losing one device keeps the others playing | MVP |
 | Network speakers | AirPlay speakers on the LAN appear as devices (Linux: PipeWire raop-discover loaded in the core's process); Snapcast/tunnel/RTP sinks are recognised as network devices | MVP |
 | Wireless health hints | Warn when several Bluetooth devices share one adapter (radio) or a slow Wi-Fi speaker holds a group back | MVP |
 | Saved routes | A route auto-applies next time the app plays and the device is connected | MVP |
@@ -223,7 +223,7 @@ The desktop window authenticates the same way, with a local token the daemon wri
 | `set_fallback` | `device_id` or `null` (OS default) |
 | `create_pairing` | — (answered with `pairing`) |
 | `answer_pair_request` | `id`, `allow` (bool): answer a device's `pair_request`; allowing mints its token. Any paired client may answer |
-| `allow_phones` | — Open this computer's firewall to phones on the local network (TCP port of the core, local subnet only) through the OS's permission prompt. Only accepted over loopback, i.e. from the desktop window; a phone gets `error`. Linux: ufw or firewalld via `pkexec` (`crates/backend-linux/src/firewall.rs`) |
+| `allow_phones` | — Open this computer's firewall to phones on the local network (TCP port of the core, local subnet only) through the OS's permission prompt. Only accepted over loopback, i.e. from the desktop window; a phone gets `error`. Linux: ufw or firewalld via `pkexec` (`crates/backend-linux/src/firewall.rs`); Windows: `netsh` elevated through UAC (`crates/backend-win/src/firewall.rs`) |
 | `watch_levels` | `on` (bool). Start/stop receiving `levels` on this connection; off by default. The web UI turns it on while its window is visible |
 | `play_media` | `source` (file or URL), `device_id` *(phase 3, not yet defined)* |
 | `apply_profile` / `save_profile` | `profile_id` / `name` *(phase 3, not yet defined)* |
@@ -302,7 +302,7 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 
 - [x] Ask the OS audio server for every output device
 - [x] Give each device an ID, name and type (BT / wired / USB)
-- [ ] Subscribe to hotplug events
+- [x] Subscribe to hotplug events (Windows: `IMMNotificationClient`, verified 2026-11-26)
 - [x] List active audio sessions (apps making sound)
 - [x] Read media sessions: title, artwork, state
 - [x] Match sessions to media info by app
@@ -314,10 +314,11 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 - [x] UI sends `route {stream, device}` over WebSocket
 - [ ] Device offline: toast, route saved for later
 - [x] Linux: relink the PipeWire node
-- [ ] Windows: set the app's output via audio policy
+- [x] Windows: set the app's output via audio policy
 - [ ] macOS: capture app audio and replay to the device
 - [x] Save the route in the DB (auto-applies next time)
 - [x] Play one app on several devices at once, in sync (Linux: combine-stream group sink)
+- [x] Windows: several devices at once (process loopback copies, the original on the slowest device)
 - [x] Broadcast `route_changed`; every screen updates
 
 ### 4 · Built-in player
@@ -338,12 +339,12 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 - [x] Swap for a long-lived token stored on both sides
 - [x] WebSocket open: phone ↔ core
 - [ ] Commands phone → core: route, volume, play, next
-- [ ] Play / pause / next via OS media session
+- [x] Play / pause / next via OS media session (Windows: SMTC, verified 2026-11-26)
 - [ ] Events core → phone: devices, tracks, volumes
 
 ### 6 · When things change + profiles
 
-- [ ] Device disconnects: move its streams to the fallback device + toast
+- [x] Device disconnects: move its streams to the fallback device + toast (verified on Windows 2026-11-26 with a Bluetooth headset)
 - [ ] Device reconnects: re-apply saved routes, streams move back
 - [ ] Tap a profile: load saved routes + volumes
 - [ ] Apply each route; skip and flag missing devices
@@ -363,14 +364,16 @@ Linux works end to end on the dev machine (Pop!_OS 24.04, COSMIC, PipeWire): rou
 **Set up a Windows 10/11 machine:**
 
 1. Git, and Rust via [rustup](https://rustup.rs) (stable, MSVC toolchain).
-2. Visual Studio 2022 Build Tools with the *Desktop development with C++* workload (MSVC linker, Windows SDK).
-3. Bun: `powershell -c "irm bun.sh/install.ps1 | iex"`. WebView2 ships with Windows 10/11.
-4. `git clone`, then `bun install`, `cd apps/web && bun run build` (the desktop crate's build needs `apps/web/dist`), `cargo test --workspace`.
-5. `cargo run -p boomboxd -- --backend mock --local-url` shows the UI with fake devices; `cd apps/desktop && bun run dev` runs the desktop app.
+2. Visual Studio 2022 Build Tools with the *Desktop development with C++* workload (MSVC v143 build tools + a Windows 11 SDK). Without it, rustc falls back to whatever `link.exe` is on `PATH` (Git Bash ships an unrelated GNU one) and every link fails.
+3. Turn **Smart App Control** off (Windows Security → App & browser control). While it is on, Windows refuses to run any unsigned new executable, which is every build script and test binary cargo produces (Code Integrity log: *did not meet the Enterprise signing level requirements*). Self-signed certificates don't satisfy it.
+4. Bun: `powershell -c "irm bun.sh/install.ps1 | iex"`. WebView2 ships with Windows 10/11.
+5. `git clone`, then `bun install`, `cd apps/web && bun run build` (the desktop crate's build needs `apps/web/dist`), `cargo test --workspace`.
+6. Installers: `cd apps/desktop && bun run build` → `target/release/bundle/nsis/Boom Box_<ver>_x64-setup.exe` (per-user, ~6 MB) and `bundle/msi/Boom Box_<ver>_x64_en-US.msi` (~8 MB). Tauri fetches NSIS and WiX into `%LOCALAPPDATA%\tauri\` on first use; on the dev machine its downloader failed with `timeout: global` while `curl` got the same files in a second. Workaround: fetch them yourself with the URLs and hashes the CLI expects (Tauri CLI 2.12.6: `nsis-3.13.zip` SHA-1 `DB14F8AF…`, extracted as `NSIS\`, plus `nsis_tauri_utils.dll` v0.5.3 SHA-1 `75197FEE…` in `NSIS\Plugins\x86-unicode\additional\`; `wix314-binaries.zip` SHA-256 `6ac824e1…` extracted as `WixTools314\`). `grep -a` the CLI's `.node` file for `releases/download` to read them for another version.
+7. `cargo run -p boomboxd -- --backend mock --local-url` shows the UI with fake devices; `cd apps/desktop && bun run dev` runs the desktop app.
 
-`crates/backend-linux` compiles to nothing on Windows; `boomboxd` without `--backend mock` reports that there is no native backend yet. Tauri's `bundle.targets` lists Linux formats only: add `msi`/`nsis` for Windows (targets are per platform).
+`crates/backend-linux` compiles to nothing on Windows (and `crates/backend-win` on Linux/macOS). `boomboxd` uses the Windows backend by default. Tauri's `bundle.targets` lists Linux formats only: add `msi`/`nsis` for Windows (targets are per platform).
 
-**Plan for `crates/backend-win`** (behind `AudioBackend`, `windows` crate):
+**`crates/backend-win`** (behind `AudioBackend`, `windows` crate 0.62):
 
 | Piece | Windows API |
 | --- | --- |
@@ -383,7 +386,25 @@ Linux works end to end on the dev machine (Pop!_OS 24.04, COSMIC, PipeWire): rou
 | VU levels | `IAudioMeterInformation` (per session or per endpoint, no capture needed) |
 | Firewall for phones | Windows Defender Firewall: rule for the app on *Private* networks (installer, or `INetFwPolicy2`); implement `core::network::Firewall` |
 
-Open on Windows: playing one app on **several devices at once** has no combine-stream equivalent; it needs Boom Box to capture the app (process loopback capture, Windows 10 2004+) and render to each device itself, with its own sync. Decide whether Phase 2 ships single-device routing first.
+**Phase 2 status (2026-11-26).** Built and verified live on the dev machine (Windows 11, Realtek headphones/speakers, HDMI, a Bluetooth headset), over the WebSocket and by hand in the UI (device and app volume knobs, play/pause, three apps on three devices, one app on several devices): devices with kind, volume, mute and default flag; one stream per process (app id = exe name, e.g. `firefox`, matching Linux; name from the exe's `FileDescription`); per-app routing through `IAudioPolicyConfigFactory` and back to default (`unroute` clears Windows' own per-app setting, which it otherwise remembers per exe across restarts); stream volume; SMTC now-playing with artwork as a `data:` URL, matched to processes by exe name, Store AUMID, or for Firefox the hash under `Software\Mozilla\Firefox\TaskBarIDs`; VU levels from the endpoints' peak meters (peak/√2 on the RMS scale). Layout: an audio thread (`wasapi.rs`, COM MTA) rescans on `IMMNotificationClient` / `IAudioSessionNotification` wake-ups and every 500 ms; an SMTC thread (`media.rs`) every 1 s and on `SessionsChanged`; a meter thread at 20 Hz while watched; `model.rs` is the pure, unit-tested part. While Windows moves an app, its old session stays active next to the new one for a moment; the model reports the target endpoint (pinned, else default) so clients don't see a one-tick group. Dev tools: `cargo run -p boombox-backend-win --example probe` (read-only dump) and `--example silent_stream -- <secs>` (a silent test stream that follows its per-app default like a browser, for routing tests that don't touch what the user hears).
+
+Not yet verified or built on Windows:
+
+- **Later: reconnect doesn't bring the sound back.** Fallback on disconnect works. On reconnect (Bluetooth headset, 2026-11-26) the engine re-routes Firefox, the backend re-pins it (clear + set when the stale pin already names the device, once more after 1.5 s), Windows then reports Firefox's only active session on the headset and the UI shows it there, yet the sound stays on the fallback until the user re-picks the device. Separately, a fallback move right around a disconnect failed with `E_INVALIDARG` ("The parameter is incorrect") from `SetPersistedDefaultAudioEndpoint`; pinning to the same device works otherwise. Ideas: on `E_INVALIDARG` clear the app's setting and retry; after a reconnect wait for the Bluetooth link to settle, then bounce the app to another device and back to make it reopen its audio; check Windows' own Volume mixer and `examples/sessions.rs` while stuck.
+- Bluetooth adapter grouping (`Device.bluetooth_adapter` is `None`; most PCs have one radio).
+- The desktop app on Windows: builds, and both installers are produced (`tauri.windows.conf.json` adds the `nsis` + `msi` targets and `icon.ico`; the NSIS installer installs per user, no admin). Installing, the window, tray, close-to-tray and autostart not yet checked by hand. Release workflow and signing for Windows not done.
+- Firewall for phones (`firewall.rs`): status is read over COM (`INetFwPolicy2`, ~30 ms, no admin): off for the profiles in use → no firewall; else the enabled inbound rules for TCP on the core's port and this program decide, a block rule winning (Windows adds one for the program when someone answers *Cancel* to its first "allow this app?" prompt), else the profile's default action. Rules scoped to a Store package, a service or an account (`INetFwRule3` `LocalAppPackageId` / `LocalUserOwner` / `LocalUserAuthorizedList`, `ServiceName`) look like "any program" but don't cover Boom Box and are skipped; without that, Windows' own Store-app rules made every program look allowed. *Allow phones* runs one elevated `cmd /c netsh …` (UAC): deletes the rule named *Boom Box phone remote* and every inbound rule for this program, then adds an allow rule for the program on the core's TCP port, `remoteip=localsubnet`, for the network profiles in use. Status verified on the dev machine (blocked by default on a Private network); the UAC flow and a phone connecting are not yet verified.
+- Apps that open a fixed device instead of following their default won't move until they reopen audio (Windows limitation, same as the Settings page).
+- Other apps that capture an app's audio (OBS, Discord screen share, Boom Box's own lab tool) show up as streams of their own: their loopback capture appears as a session on the target's output.
+
+**Several devices at once (`multi.rs`, `loopback.rs`).** Windows gives each app one output and has no combine-stream, so Boom Box captures the app (process loopback capture, `ActivateAudioInterfaceAsync` on `VAD\Process_Loopback`, app + child processes, 48 kHz stereo float) and renders a copy on each other device of the group. Measured on the dev machine (2026-11-26, `examples/loopback_lab.rs`, inaudible −80 dBFS tone):
+
+- The capture is taken **after** the app's own volume (100 → −83 dBFS, 50 → −89, 0 → silence), so the original can't be silenced and replayed. The app keeps playing natively on one device, the **primary**: the one with the most latency (estimates by kind: network 1000 ms, Bluetooth 180, HDMI 30, others 10; `Device.latency_ms` wins when known). Each copy is held back by primary − copy latency. The app's volume slider moves the original and the copies together.
+- Clock drift against the system clock over 60 s: Realtek headphones −0.2 ppm, speakers −0.6, Bluetooth +0.1, **HDMI +4.7 ppm (≈ 17 ms an hour)**. Shared-mode `GetStreamLatency` reports 0 for every output, hence the estimates.
+- Scheduling: every captured packet carries the QPC time the engine mixed it; a copy plays each frame at capture time + offset. Each 5 ms the copy reads its own `IAudioClock` (sample-accurate, unlike `GetCurrentPadding`'s 10 ms steps) and pads with silence or skips when off by > 20 ms, or repeats/drops a single frame when off by > 2 ms; this also absorbs drift. Queues are capped at 3 s.
+- Verified: the copy (captured from boomboxd's own process) measures exactly the original's −83.0 dBFS; leaving the group or the app exiting stops the copies; a copy whose device fails drops out and the stream's `device_ids` shrink, so the engine's rejoin logic works unchanged. A repeated `route` with the same set keeps the running group.
+- Verified by ear 2026-11-26 on the dev machine: one app on several outputs, in sync, no audible delay between them.
+- Still to do: per-device latency calibration (Bluetooth's real delay varies 150–300 ms by model); check process loopback on Windows 10 (documented for 2004+, some reports say build 20348+).
 
 ## Open questions and risks
 
@@ -391,6 +412,8 @@ Open on Windows: playing one app on **several devices at once** has no combine-s
 - [x] Storage: **SQLite** via rusqlite (bundled). Routes, devices and paired clients are relational and need safe concurrent writes. (2026-11-23)
 - [ ] Where the code lives: repo name decided as **`boom-box`** under the personal account; still open: whether to secure a domain
 - [ ] Product name for the future hardware device
+- [x] Multi-device playback on Windows: **process loopback capture + Boom Box's own copies**, the original on the slowest device (2026-11-26). A virtual audio driver was rejected: it needs Microsoft's kernel driver signing (EV certificate).
+- [ ] Per-tab media decks for browsers: Windows (SMTC) and Linux (MPRIS) see one session per browser, and Windows one audio session for all Firefox tabs (verified 2026-11-26 with two YouTube tabs). Proposed: a Boom Box browser extension (Firefox + Chromium) as another paired client, reporting each tab's media and taking its commands; maybe per-tab output via `setSinkId` later. After the core app is finished.
 - [ ] Licensing boundary for network receivers (proposed 2026-11-24, awaiting decision): open core = local devices, OS network speakers (AirPlay etc.) and one Boom Box receiver at a time (phone as speaker); pro = synchronised multi-room across several receivers, room groups, fleet management.
 - [ ] Installable PWA needs HTTPS: service workers only run in a secure context, so over `http://<lan-ip>` the phone gets a live web page but not an installable PWA. Options: self-signed cert + trust step, a local CA, or a relay-provided HTTPS URL (phase 4). *Interim (2026-11-25):* on the LAN's http the remote is added with the browser's Add to Home Screen (full-screen on iOS, a shortcut on Android); an install tip says where that is, or shows an INSTALL key where the browser offers one. Live camera access also needs https, so the home-screen app pairs by **approval** (CONNECT → Allow on the computer) or the **6-digit code**; **SCAN QR** remains: a file input with `capture` opens the camera, the photo is decoded in the page (BarcodeDetector if present, else zxing-wasm at two sizes, loaded on demand); a code from this computer pairs in place, one from another address opens it there. `public/sw.js` (network-first app shell) registers only on non-loopback https, e.g. Tailscale Serve, never in the desktop window.
 
@@ -400,4 +423,5 @@ Open on Windows: playing one app on **several devices at once** has no combine-s
 - **macOS has no native per-app routing.** Capture and replay adds latency and a permission prompt. Mitigation: ship macOS last and label it beta.
 - **Bluetooth instability.** Several streams on one adapter can stutter, worse on Wi-Fi/Bluetooth combo chips. Mitigation: Boom Box knows each device's adapter and warns in the device picker when 2+ Bluetooth devices on one radio are grouped; recommends a second USB adapter; network speakers and (later) Boom Box receivers avoid Bluetooth entirely. Later: detect dropouts (xruns) per device and switch to lighter codecs.
 - **Media-session coverage varies by app and OS.** Some apps won't expose play/pause or metadata. Mitigation: routing still works; controls degrade gracefully.
+- **Unsigned builds don't run under Smart App Control.** Windows 11 machines with Smart App Control on block unsigned new executables outright (no SmartScreen "Run anyway"), so the Windows installer and binaries must be signed. Option: SignPath Foundation (free code signing for open-source projects, from GitHub Actions; key never on a dev machine); paid: OV certificate or Azure Artifact Signing.
 - **Code signing costs.** macOS needs an Apple developer account ($99/yr) to avoid Gatekeeper warnings; Windows shows SmartScreen warnings until signed.

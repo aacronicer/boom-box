@@ -288,6 +288,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+const AUDIO_HINT: &str = "Check that PipeWire is running, then open Boom Box again.";
+#[cfg(windows)]
+const AUDIO_HINT: &str = "Check that Windows Audio is running (Settings → System → Sound), then open Boom Box again.";
+#[cfg(not(any(target_os = "linux", windows)))]
+const AUDIO_HINT: &str = "Open Boom Box again.";
+
 /// Startup failed: show what went wrong in a small window. Closing it quits.
 fn show_error(app: &AppHandle, err: &anyhow::Error) {
     let message = html_escape(&format!("{err:#}"));
@@ -296,7 +303,7 @@ fn show_error(app: &AppHandle, err: &anyhow::Error) {
          <body style=\"font:15px system-ui,sans-serif;margin:32px;background:#0d0d12;color:#eee\">\
          <h2 style=\"color:#ff8a5e;margin-top:0\">Boom Box could not start</h2>\
          <p style=\"line-height:1.5\">{message}</p>\
-         <p style=\"color:#999\">Check that PipeWire is running, then open Boom Box again.</p></body>"
+         <p style=\"color:#999\">{AUDIO_HINT}</p></body>"
     );
     let url = match Url::parse(&format!("data:text/html;charset=utf-8,{}", percent_encode(&html))) {
         Ok(u) => u,

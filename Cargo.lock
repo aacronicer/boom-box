@@ -505,6 +505,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "boombox-backend-win"
+version = "0.8.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "boombox-core",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "boombox-core"
 version = "0.8.0"
 dependencies = [
@@ -540,9 +555,11 @@ dependencies = [
  "anyhow",
  "boombox-api",
  "boombox-backend-linux",
+ "boombox-backend-win",
  "boombox-core",
  "clap",
  "dirs 7.0.0",
+ "hostname",
  "tokio",
  "tracing",
  "tracing-subscriber",

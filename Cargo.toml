@@ -5,6 +5,7 @@ members = [
     "crates/core",
     "crates/api",
     "crates/backend-linux",
+    "crates/backend-win",
     "crates/daemon",
     "apps/desktop/src-tauri",
 ]
@@ -21,6 +22,7 @@ authors = ["The Boom Box Authors"]
 boombox-core = { path = "crates/core" }
 boombox-api = { path = "crates/api" }
 boombox-backend-linux = { path = "crates/backend-linux", default-features = false }
+boombox-backend-win = { path = "crates/backend-win" }
 
 anyhow = "1"
 async-trait = "0.1"
@@ -52,6 +54,32 @@ qrcode = "0.15"
 # backend-linux
 pipewire = "0.10"
 zbus = { version = "6", default-features = false, features = ["tokio"] }
+
+# backend-win
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+windows-core = "0.62"
 
 # dev
 tokio-tungstenite = "0.30"

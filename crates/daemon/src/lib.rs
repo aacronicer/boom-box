@@ -194,6 +194,8 @@ pub async fn start(opts: CoreOptions) -> Result<RunningCore> {
     // Lets the pairing dialog spot a firewall that blocks phones, and open it.
     #[cfg(target_os = "linux")]
     let api = api.with_firewall(std::sync::Arc::new(boombox_backend_linux::firewall::LinuxFirewall::new()));
+    #[cfg(windows)]
+    let api = api.with_firewall(std::sync::Arc::new(boombox_backend_win::firewall::WindowsFirewall::new()));
     let local_token = api.ensure_local_token().context("creating the local token")?;
     let bound = api.bind().await?;
     let addr = bound.local_addr();
@@ -229,7 +231,13 @@ async fn native_backend() -> Result<Arc<dyn AudioBackend>> {
     Ok(backend)
 }
 
-#[cfg(not(all(target_os = "linux", feature = "pipewire")))]
+#[cfg(windows)]
+async fn native_backend() -> Result<Arc<dyn AudioBackend>> {
+    let backend = boombox_backend_win::WindowsBackend::start().await.context("opening Windows audio")?;
+    Ok(backend)
+}
+
+#[cfg(not(any(windows, all(target_os = "linux", feature = "pipewire"))))]
 async fn native_backend() -> Result<Arc<dyn AudioBackend>> {
     anyhow::bail!(
         "this build has no native audio backend for {}; use --backend mock",
@@ -240,6 +248,7 @@ async fn native_backend() -> Result<Arc<dyn AudioBackend>> {
 fn default_server_name() -> String {
     std::fs::read_to_string("/etc/hostname")
         .ok()
+        .or_else(|| hostname::get().ok().map(|h| h.to_string_lossy().into_owned()))
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Boom Box".to_owned())
