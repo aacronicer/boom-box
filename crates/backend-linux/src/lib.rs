@@ -9,6 +9,9 @@
 //! - [`graph`] / [`diff`]: the pure graph model and event diffing, testable
 //!   without libpipewire.
 
+// Linux only; empty elsewhere so the workspace builds on every OS.
+#![cfg(target_os = "linux")]
+
 pub mod diff;
 pub mod firewall;
 pub mod graph;

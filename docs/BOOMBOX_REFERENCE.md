@@ -331,12 +331,12 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 ### 5 · Phone pairing and remote control
 
 - [ ] Core advertises itself over mDNS
-- [ ] Connect phone: QR code appears
-- [ ] QR holds PC address + one-time token
-- [ ] Phone scans the QR and opens the remote (PWA)
+- [x] Connect phone: QR code appears
+- [x] QR holds PC address + one-time token
+- [x] Phone scans the QR and opens the remote (PWA)
 - [x] Validate the token; reject unpaired devices
 - [x] Swap for a long-lived token stored on both sides
-- [ ] WebSocket open: phone ↔ core
+- [x] WebSocket open: phone ↔ core
 - [ ] Commands phone → core: route, volume, play, next
 - [ ] Play / pause / next via OS media session
 - [ ] Events core → phone: devices, tracks, volumes
@@ -347,6 +347,43 @@ Status 2026-11-24: core, API, Linux backend (PipeWire + MPRIS) and web UI are bu
 - [ ] Device reconnects: re-apply saved routes, streams move back
 - [ ] Tap a profile: load saved routes + volumes
 - [ ] Apply each route; skip and flag missing devices
+
+## Phase 1 status (2026-11-26)
+
+Linux works end to end on the dev machine (Pop!_OS 24.04, COSMIC, PipeWire): routing to one or several devices in sync, device/stream volumes on the card's active route, real-audio VU meters, MPRIS now-playing, the boom box UI, the phone remote (camera link, approval, 6-digit code, photo scan, home-screen app), packaging (`.deb`, `.rpm`, AppImage, headless tarball, AUR recipe) and CI. Not yet verified on real hardware, to pick up when back on Linux:
+
+- Bluetooth speaker disconnect/reconnect: fallback and restore (covered by mock tests only).
+- Tray icon, close-to-tray and autostart.
+- The firewall prompt (`allow_phones`) on a machine where ufw/firewalld is on (the dev machine's ufw is off).
+- mDNS discovery from a phone; an AirPlay speaker.
+- The first tagged release through `.github/workflows/release.yml` (ARM64 runners need a public repo).
+
+## Windows development (Phase 2)
+
+**Set up a Windows 10/11 machine:**
+
+1. Git, and Rust via [rustup](https://rustup.rs) (stable, MSVC toolchain).
+2. Visual Studio 2022 Build Tools with the *Desktop development with C++* workload (MSVC linker, Windows SDK).
+3. Bun: `powershell -c "irm bun.sh/install.ps1 | iex"`. WebView2 ships with Windows 10/11.
+4. `git clone`, then `bun install`, `cd apps/web && bun run build` (the desktop crate's build needs `apps/web/dist`), `cargo test --workspace`.
+5. `cargo run -p boomboxd -- --backend mock --local-url` shows the UI with fake devices; `cd apps/desktop && bun run dev` runs the desktop app.
+
+`crates/backend-linux` compiles to nothing on Windows; `boomboxd` without `--backend mock` reports that there is no native backend yet. Tauri's `bundle.targets` lists Linux formats only: add `msi`/`nsis` for Windows (targets are per platform).
+
+**Plan for `crates/backend-win`** (behind `AudioBackend`, `windows` crate):
+
+| Piece | Windows API |
+| --- | --- |
+| Devices, default device, hotplug | `IMMDeviceEnumerator`, `IMMNotificationClient` |
+| Device volume / mute | `IAudioEndpointVolume` |
+| Streams (apps making sound) | `IAudioSessionManager2` + `IAudioSessionControl2` (process id, display name), `IAudioSessionNotification` |
+| Stream volume | `ISimpleAudioVolume` per session |
+| Per-app output device | `IAudioPolicyConfigFactory` (undocumented, used by EarTrumpet and the Windows *App volume and device preferences* page; GUIDs differ before/after Windows 10 21H1; may break with updates) |
+| Now playing + media keys | SMTC: `GlobalSystemMediaTransportControlsSessionManager` |
+| VU levels | `IAudioMeterInformation` (per session or per endpoint, no capture needed) |
+| Firewall for phones | Windows Defender Firewall: rule for the app on *Private* networks (installer, or `INetFwPolicy2`); implement `core::network::Firewall` |
+
+Open on Windows: playing one app on **several devices at once** has no combine-stream equivalent; it needs Boom Box to capture the app (process loopback capture, Windows 10 2004+) and render to each device itself, with its own sync. Decide whether Phase 2 ships single-device routing first.
 
 ## Open questions and risks
 
