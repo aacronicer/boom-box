@@ -12,7 +12,7 @@ import { initials, safeArtwork, streamSubtitle, streamTitle } from "../lib/forma
 import { type DeviceChip as DeviceChipInfo, chipName, streamChips, summarize } from "../lib/routing";
 import { useApp } from "../store";
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon, ResetIcon } from "./Icons";
-import { VolumeSlider } from "./VolumeSlider";
+import { VolumePlate } from "./VolumeSlider";
 
 export const streamDragId = (id: string) => `stream:${id}`;
 
@@ -72,6 +72,22 @@ function Reel({ pack, second }: { pack: number; second?: boolean }) {
   );
 }
 
+/** Label stripes, picked per app so each tape looks like its own cassette. */
+const LABELS = [
+  ["#ff5a36", "#f2a33a"],
+  ["#2f6fdf", "#5ec8f0"],
+  ["#1f9d6b", "#c6d84a"],
+  ["#d6336c", "#f08bb4"],
+  ["#7048e8", "#b197fc"],
+  ["#e8590c", "#ffd43b"],
+] as const;
+
+export function labelColors(appId: string): readonly [string, string] {
+  let h = 0;
+  for (const ch of appId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return LABELS[h % LABELS.length]!;
+}
+
 /** How long the reels turn after a tape starts or changes track (FX off). */
 const KICK_MS = 3500;
 
@@ -85,6 +101,7 @@ function Cassette({ stream, track, playing }: { stream: Stream; track: string; p
     const t = setTimeout(() => setKick(false), KICK_MS);
     return () => clearTimeout(t);
   }, [playing, track]);
+  const [stripe, stripe2] = labelColors(stream.app_id);
 
   return (
     <div className={`relative rounded-[10px] border border-black bg-[linear-gradient(180deg,#2c2c31,#19191c)] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_3px_8px_rgba(0,0,0,0.5)] ${playing ? "is-playing" : ""} ${kick ? "is-kick" : ""}`}>
@@ -94,8 +111,8 @@ function Cassette({ stream, track, playing }: { stream: Stream; track: string; p
       ))}
       {/* paper label */}
       <div className="relative overflow-hidden rounded-[5px] bg-[#f1e9d6] px-2.5 pt-1.5 pb-2 text-[#1e1b16]">
-        <div className="absolute inset-x-0 top-0 h-1 bg-[#ff5a36]" aria-hidden="true" />
-        <div className="absolute inset-x-0 top-1 h-0.5 bg-[#f2a33a]" aria-hidden="true" />
+        <div className="absolute inset-x-0 top-0 h-1" style={{ background: stripe }} aria-hidden="true" />
+        <div className="absolute inset-x-0 top-1 h-0.5" style={{ background: stripe2 }} aria-hidden="true" />
         <div className="mt-1.5 flex min-w-0 items-center gap-2.5">
           <span className="grid size-6 shrink-0 place-items-center rounded-[3px] bg-[#1e1b16] font-legend text-[13px] font-bold text-[#f1e9d6]" aria-hidden="true">
             A
@@ -190,7 +207,7 @@ function Outputs({ chips, devices }: { chips: DeviceChipInfo[]; devices: Device[
 export function StreamPreview({ stream }: { stream: Stream }) {
   return (
     <div className="w-64 max-w-[80vw] cursor-grabbing rounded-[8px] border border-black bg-[linear-gradient(180deg,#2c2c31,#19191c)] p-1.5 shadow-[var(--sheet-shadow)] outline-2 outline-accent">
-      <div className="rounded-[4px] bg-[#f1e9d6] px-2 py-1.5 text-[#1e1b16]">
+      <div className="rounded-[4px] border-t-4 bg-[#f1e9d6] px-2 py-1.5 text-[#1e1b16]" style={{ borderTopColor: labelColors(stream.app_id)[0] }}>
         <div className="truncate font-marker text-[16px] leading-tight">{stream.app_name}</div>
         <div className="truncate text-[11px] text-[#4a4438]">{streamTitle(stream)}</div>
       </div>
@@ -215,6 +232,42 @@ export const StreamCard = memo(function StreamCard({ stream }: { stream: Stream 
   const chips = streamChips(stream, route, devices);
   const track = [title !== stream.app_name ? title : null, subtitle].filter(Boolean).join(" — ");
 
+  const routeKeys = (
+    <div className={`ml-auto flex shrink-0 items-center gap-2 ${stream.media ? "pt-1" : ""}`}>
+      {route && (
+        <button
+          type="button"
+          onClick={() => void command({ type: "unroute", stream_id: stream.id })}
+          className="key key-square key-ghost"
+          aria-label={`Reset ${stream.app_name} to the default speaker`}
+          title="Reset to default speaker"
+        >
+          <ResetIcon size={16} />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        data-picker-for={stream.id}
+        aria-expanded={picking}
+        onClick={() => openPicker(stream.id)}
+        className="key"
+      >
+        Route
+        <span className="sr-only"> {stream.app_name} to speakers</span>
+      </button>
+    </div>
+  );
+
+  const outputs = (
+    <div className="flex min-w-0 items-center gap-2.5 px-1">
+      <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
+        Out
+      </span>
+      <Outputs chips={chips} devices={devices} />
+    </div>
+  );
+
   return (
     <article
       ref={setNodeRef}
@@ -231,54 +284,31 @@ export const StreamCard = memo(function StreamCard({ stream }: { stream: Stream 
           <Cassette stream={stream} track={track} playing={playing} />
         </div>
         {/* The tape's own volume slot, right under it. */}
-        <div className="fader-plate flex min-w-0 items-center gap-3 pr-3 pl-2.5">
-          <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
-            Vol
-          </span>
-          <VolumeSlider
-            value={stream.volume}
-            muted={stream.muted}
-            label={`${stream.app_name} volume`}
-            onChange={(level) => void command({ type: "set_volume", target: { stream: stream.id }, level })}
-          />
-        </div>
+        <VolumePlate
+          value={stream.volume}
+          muted={stream.muted}
+          label={`${stream.app_name} volume`}
+          onChange={(level) => void command({ type: "set_volume", target: { stream: stream.id }, level })}
+        />
       </div>
 
-      <div className="mt-4 flex min-w-0 flex-col gap-4 md:mt-0">
-        <Transport stream={stream} />
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="flex min-w-[min(100%,13rem)] flex-1 items-center gap-2.5">
-            <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
-              Out
-            </span>
-            <Outputs chips={chips} devices={devices} />
+      <div className="mt-4 flex min-w-0 flex-col gap-3 md:mt-0">
+        {/* Keys first: transport in its bank, the route keys at the far end.
+            An app with no playback controls puts its speakers on that line instead. */}
+        {stream.media ? (
+          <>
+            <div className="flex min-w-0 items-start gap-3">
+              <Transport stream={stream} />
+              {routeKeys}
+            </div>
+            {outputs}
+          </>
+        ) : (
+          <div className="flex min-w-0 items-center gap-3">
+            {outputs}
+            {routeKeys}
           </div>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {route && (
-              <button
-                type="button"
-                onClick={() => void command({ type: "unroute", stream_id: stream.id })}
-                className="key key-square key-ghost"
-                aria-label={`Reset ${stream.app_name} to the default speaker`}
-                title="Reset to default speaker"
-              >
-                <ResetIcon size={16} />
-              </button>
-            )}
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              data-picker-for={stream.id}
-              aria-expanded={picking}
-              onClick={() => openPicker(stream.id)}
-              className="key"
-            >
-              Route
-              <span className="sr-only"> {stream.app_name} to speakers</span>
-            </button>
-          </div>
-        </div>
+        )}
       </div>
     </article>
   );

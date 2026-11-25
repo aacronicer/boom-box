@@ -90,3 +90,15 @@ export function VolumeSlider({ value, muted, disabled, label, onChange }: Props)
     </div>
   );
 }
+
+/** The fader in its own recessed slot with a `VOL` legend — used by tapes and speakers alike. */
+export function VolumePlate(props: Props) {
+  return (
+    <div className="fader-plate flex min-w-0 flex-1 items-center gap-3 pr-3 pl-2.5">
+      <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
+        Vol
+      </span>
+      <VolumeSlider {...props} />
+    </div>
+  );
+}

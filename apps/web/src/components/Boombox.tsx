@@ -24,7 +24,11 @@ export function Handle() {
  */
 function Driver({ size, tweeter = false }: { size: string; tweeter?: boolean }) {
   return (
-    <div className="chrome aspect-square shrink-0 rounded-full p-[5%] shadow-[0_6px_14px_rgba(0,0,0,0.55)]" style={{ width: size }}>
+    // The rim is 5% of the driver's own width (a bare `p-[5%]` would be 5% of the parent's).
+    <div
+      className="chrome aspect-square shrink-0 rounded-full shadow-[0_6px_14px_rgba(0,0,0,0.55)]"
+      style={{ width: size, padding: `calc(${size} * 0.05)` }}
+    >
       <div className="relative h-full w-full overflow-hidden rounded-full bg-[#0b0b0d] shadow-[inset_0_4px_10px_rgba(0,0,0,0.95)]">
         {tweeter ? (
           <div className="absolute inset-[18%] rounded-full bg-[radial-gradient(circle_at_40%_35%,#6b6b72,#26262b_45%,#121214_75%)] shadow-[0_0_0_3px_#050506]" />
@@ -38,25 +42,25 @@ function Driver({ size, tweeter = false }: { size: string; tweeter?: boolean }) 
   );
 }
 
-/** One side's speaker: a tweeter over a big woofer, in a grille panel. */
+/**
+ * One side's speaker cabinet, as tall as the console: a tweeter over a big
+ * woofer at the top, a second woofer at the bottom, grille all the way down.
+ */
 export function Speaker() {
   return (
-    <div className="well grille flex flex-col items-center gap-[8%] px-[10%] py-[14%]" aria-hidden="true">
-      <Driver size="38%" tweeter />
-      <Driver size="100%" />
+    <div className="well grille flex h-full flex-col items-center justify-between gap-8 px-[10%] py-[14%] lg:py-10" aria-hidden="true">
+      <div className="flex w-full flex-col items-center gap-6">
+        <Driver size="40%" tweeter />
+        <Driver size="100%" />
+      </div>
+      <Driver size="78%" />
     </div>
   );
 }
 
-/** On narrow screens the speakers become grille strips above and below the console. */
+/** On narrow screens a plain grille strip closes off the bottom of the case. */
 export function GrilleStrip() {
-  return (
-    <div className="well grille relative flex h-14 items-center justify-between overflow-hidden px-3 sm:h-16" aria-hidden="true">
-      <Driver size="2.75rem" />
-      <div className="mx-3 h-px flex-1 bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.08),transparent)]" />
-      <Driver size="2.75rem" />
-    </div>
-  );
+  return <div className="well grille h-10" aria-hidden="true" />;
 }
 
 /** An analogue VU meter. Decorative: the needle sways while something plays. */
@@ -99,19 +103,39 @@ function VuMeter({ label }: { label: string }) {
   );
 }
 
+function Meter({ label, live }: { label: "L" | "R"; live: boolean }) {
+  return (
+    <div className="vfd-glass min-w-0 flex-1 p-1.5">
+      <div className={`relative ${live ? "is-live" : ""}`}>
+        <VuMeter label={label} />
+        {/* The needle is an HTML box so it animates on the compositor. Pivot at (60, 60) of 120 × 64. */}
+        <div className={`needle absolute bottom-[6.25%] left-[calc(50%-1px)] h-[72%] w-[2px] rounded-full bg-[#d2321a] ${label === "R" ? "needle-r" : ""}`} />
+        <div className="absolute bottom-[6.25%] left-1/2 size-[6.5%] -translate-x-1/2 translate-y-1/2 rounded-full bg-[#1a1a1a]" style={{ aspectRatio: "1" }} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The meter bridge: two VU meters with a stereo lamp between them. On narrow
+ * screens the speakers can't stand beside the console, so a woofer flanks
+ * each meter instead, all on one grille.
+ */
 export function VuMeters({ live }: { live: boolean }) {
   return (
-    <div className="mx-auto grid w-full max-w-[560px] grid-cols-2 gap-3" aria-hidden="true">
-      {(["L", "R"] as const).map((l) => (
-        <div key={l} className="vfd-glass p-1.5">
-          <div className={`relative ${live ? "is-live" : ""}`}>
-            <VuMeter label={l} />
-            {/* The needle is an HTML box so it animates on the compositor. Pivot at (60, 60) of 120 × 64. */}
-            <div className={`needle absolute bottom-[6.25%] left-[calc(50%-1px)] h-[72%] w-[2px] rounded-full bg-[#d2321a] ${l === "R" ? "needle-r" : ""}`} />
-            <div className="absolute bottom-[6.25%] left-1/2 size-[6.5%] -translate-x-1/2 translate-y-1/2 rounded-full bg-[#1a1a1a]" style={{ aspectRatio: "1" }} />
-          </div>
-        </div>
-      ))}
+    <div className="well grille flex items-center gap-2 p-2 sm:gap-3 sm:p-3 lg:mx-auto lg:w-full lg:max-w-[620px] lg:bg-none" aria-hidden="true">
+      <div className="lg:hidden">
+        <Driver size="clamp(3.25rem, 15vw, 5.5rem)" />
+      </div>
+      <Meter label="L" live={live} />
+      <div className="hidden w-14 shrink-0 flex-col items-center gap-2 lg:flex">
+        <span className={`lamp ${live ? "lamp-rec" : ""}`} />
+        <span className="legend text-[10px] text-ink-2">Stereo</span>
+      </div>
+      <Meter label="R" live={live} />
+      <div className="lg:hidden">
+        <Driver size="clamp(3.25rem, 15vw, 5.5rem)" />
+      </div>
     </div>
   );
 }
@@ -185,8 +209,9 @@ export function Panel({
 }
 
 /**
- * Handle, case and speakers around the console. On wide screens the speakers
- * stand left and right; on narrow ones they become grille strips.
+ * Handle, case and speakers around the console. On wide screens the speaker
+ * cabinets stand left and right, as tall as the console; on narrow ones the
+ * woofers move into the meter bridge and a grille strip closes the bottom.
  */
 export function BoomboxShell({ top, children }: { top: ReactNode; children: ReactNode }) {
   return (
@@ -196,23 +221,16 @@ export function BoomboxShell({ top, children }: { top: ReactNode; children: Reac
         {top}
         <div className="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-[minmax(150px,0.8fr)_minmax(0,3fr)_minmax(150px,0.8fr)] lg:gap-6">
           <div className="hidden lg:block">
-            <div className="sticky top-6">
-              <Speaker />
-            </div>
+            <Speaker />
           </div>
           <div className="flex min-w-0 flex-col gap-5">
-            <div className="lg:hidden">
-              <GrilleStrip />
-            </div>
             {children}
             <div className="lg:hidden">
               <GrilleStrip />
             </div>
           </div>
           <div className="hidden lg:block">
-            <div className="sticky top-6">
-              <Speaker />
-            </div>
+            <Speaker />
           </div>
         </div>
       </div>

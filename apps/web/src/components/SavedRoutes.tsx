@@ -13,9 +13,12 @@ export function SavedRoutes() {
   return (
     <Panel id="memory-title" title="Memory" note="Saved routes">
       {routes.length === 0 ? (
-        <p className="py-4 text-[13px] text-ink-2">
-          The speakers you pick are remembered per app, and used again the next time that app plays.
-        </p>
+        <div className="py-5">
+          <p className="vfd text-[13px] font-medium tracking-[0.06em] uppercase">No presets</p>
+          <p className="mt-1.5 max-w-md text-[13px] text-ink-2">
+            The speakers you pick are remembered per app, and used again the next time that app plays.
+          </p>
+        </div>
       ) : (
         <ul className="divide-y divide-rule">
           {routes.map((r, i) => {

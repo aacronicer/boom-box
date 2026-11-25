@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// An output: one device. Laid out as a row on the rack, not a card.
+// An output: one device, a row in the speaker selector. When the console is
+// wide enough, name, volume slot and fallback key share one line.
 
 import type { Device, Stream } from "@boombox/protocol";
 import { useDroppable } from "@dnd-kit/core";
@@ -11,7 +12,7 @@ import { deviceMeta, streamTitle } from "../lib/format";
 import { adapterOf, alsoOn, alsoOnLabel, showBluetoothAdapters } from "../lib/routing";
 import { useApp } from "../store";
 import { DeviceKindIcon } from "./Icons";
-import { VolumeSlider } from "./VolumeSlider";
+import { VolumePlate } from "./VolumeSlider";
 
 export const deviceDropId = (id: string) => `device:${id}`;
 
@@ -82,52 +83,57 @@ export const DeviceCard = memo(function DeviceCard({ device, dragging }: Props) 
         isOver ? "outline-2 outline-offset-2 outline-accent" : "outline-transparent"
       }`}
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <GrilleBadge device={device} />
-        <div className="min-w-0 flex-1">
-          <h3 className="flex min-w-0 items-center gap-2 text-[15px] leading-tight font-semibold">
-            <span className={`lamp ${offline ? "lamp-off" : "lamp-on"}`} aria-hidden="true" />
-            <span className={`line-clamp-2 break-words ${offline ? "text-ink-2" : ""}`}>{device.name}</span>
-          </h3>
-          <p className="vfd mt-1.5 truncate text-[12px] leading-none">
-            <span className="sr-only">{offline ? "" : "Connected, "}</span>
-            {deviceMeta(device, adapter)}
-            {device.is_default && device.connected && <span title="The system's default output"> · DEFAULT</span>}
-          </p>
+      <div className="@container">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 @2xl:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 items-center gap-3">
+            <GrilleBadge device={device} />
+            <div className="min-w-0 flex-1">
+              <h3 className="flex min-w-0 items-center gap-2 text-[15px] leading-tight font-semibold">
+                <span className={`lamp ${offline ? "lamp-off" : "lamp-on"}`} aria-hidden="true" />
+                <span className={`line-clamp-2 break-words ${offline ? "text-ink-2" : ""}`}>{device.name}</span>
+              </h3>
+              <p className="vfd mt-1.5 truncate text-[12px] leading-none">
+                <span className="sr-only">{offline ? "" : "Connected, "}</span>
+                {deviceMeta(device, adapter)}
+                {device.is_default && device.connected && <span title="The system's default output"> · DEFAULT</span>}
+              </p>
+            </div>
+          </div>
+
+          <div className="col-span-2 row-start-2 flex min-w-0 @2xl:col-span-1 @2xl:col-start-2 @2xl:row-start-1">
+            <VolumePlate
+              value={device.volume}
+              muted={device.muted}
+              disabled={offline}
+              label={`${device.name} volume`}
+              onChange={(level) => void command({ type: "set_volume", target: { device: device.id }, level })}
+            />
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={isFallback}
+            aria-label={isFallback ? `Stop using ${device.name} as fallback` : `Use ${device.name} as fallback`}
+            title={
+              isFallback
+                ? "Fallback: an app lands here when all of its speakers disconnect"
+                : "Make this the fallback speaker"
+            }
+            onClick={() => void command({ type: "set_fallback", device_id: isFallback ? null : device.id })}
+            className="key col-start-2 row-start-1 px-2.5 text-[12px] @2xl:col-start-3"
+          >
+            <span className={`lamp ${isFallback ? "lamp-vfd" : ""}`} aria-hidden="true" />
+            Fallback
+          </button>
         </div>
-        <button
-          type="button"
-          aria-pressed={isFallback}
-          aria-label={isFallback ? `Stop using ${device.name} as fallback` : `Use ${device.name} as fallback`}
-          title={
-            isFallback
-              ? "Fallback: an app lands here when all of its speakers disconnect"
-              : "Make this the fallback speaker"
-          }
-          onClick={() => void command({ type: "set_fallback", device_id: isFallback ? null : device.id })}
-          className="key px-2.5 text-[12px]"
-        >
-          <span className={`lamp ${isFallback ? "lamp-vfd" : ""}`} aria-hidden="true" />
-          Fallback
-        </button>
-      </div>
 
-      <div className="mt-1.5 flex min-w-0">
-        <VolumeSlider
-          value={device.volume}
-          muted={device.muted}
-          disabled={offline}
-          label={`${device.name} volume`}
-          onChange={(level) => void command({ type: "set_volume", target: { device: device.id }, level })}
-        />
-      </div>
-
-      <div className="flex min-w-0 items-baseline gap-2.5">
-        <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
-          From
-        </span>
-        <div className="min-w-0 flex-1">
-          <PlayingHere streams={streams} device={device} />
+        <div className="mt-2.5 flex min-w-0 items-baseline gap-2.5 px-1 @2xl:pl-14">
+          <span className="legend shrink-0 text-[11px] text-ink-2" aria-hidden="true">
+            From
+          </span>
+          <div className="min-w-0 flex-1">
+            <PlayingHere streams={streams} device={device} />
+          </div>
         </div>
       </div>
 

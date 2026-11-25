@@ -3,7 +3,7 @@
 // with the pairing steps on the console.
 
 import { useApp } from "../store";
-import { Badge, BoomboxShell, Dial, Panel } from "./Boombox";
+import { Badge, BoomboxShell, Dial, Panel, VuMeters } from "./Boombox";
 import { DialReadout } from "./Header";
 
 const STEPS = [
@@ -27,6 +27,7 @@ export function NotPaired() {
 
   return (
     <BoomboxShell top={top}>
+      <VuMeters live={false} />
       <main className="mx-auto w-full max-w-lg">
         <Panel id="pair-steps" title={working ? "Pairing" : "Not paired"} note="Phone remote">
           <div className="py-5">
