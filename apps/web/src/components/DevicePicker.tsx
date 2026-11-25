@@ -220,7 +220,7 @@ function PickerSheet({ stream }: { stream: Stream }) {
           type="button"
           onClick={play}
           disabled={count === 0}
-          className="key key-chrome mt-2 h-12 w-full text-[15px]"
+          className="key key-main mt-2 h-12 w-full text-[15px]"
         >
           {primaryLabel(count)}
         </button>

@@ -125,7 +125,7 @@ export function PairingModal() {
         <button
           type="button"
           onClick={requestPairing}
-          className="key key-chrome mx-5 mt-4 h-12 w-[calc(100%-2.5rem)] text-[15px]"
+          className="key key-main mx-5 mt-4 h-12 w-[calc(100%-2.5rem)] text-[15px]"
         >
           Make a new code
         </button>

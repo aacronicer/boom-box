@@ -55,13 +55,13 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 - **Radio band (top of the body):** badge on the left; the **dial window** in the middle — a glass strip with an FM scale (88–108) and a red pointer, showing the server name and status (`ON AIR` lamp when connected, blinking when reconnecting); the **PAIR PHONE** piano key on the right.
 - **Speakers:** two round perforated grilles with a woofer cone and a small tweeter, left and right of the console on wide screens (≥ 1024 px). On narrower screens they become grille strips above and below the console.
 - **VU meters:** two analogue needle meters (L/R) at the top of the console. Decorative: the needles stand up while any app plays and rest at zero otherwise (they dance with FX on). They never carry information that isn't elsewhere.
-- **Tape deck (sources):** each playing app is a **cassette** in a deck window: shell, hand-written label (app name) with the track line printed below, two reels that turn while it plays, a tape window. Under it: piano keys (◀◀ ▶/❚❚ ▶▶), a slide **fader** for its volume with a VFD readout, the speakers it plays on as small lamp tags, and a `ROUTE` key.
+- **Tape deck (sources):** each playing app is a **cassette** in a deck window: shell, hand-written label (app name) with the track line printed below, two reels that turn while it plays, a tape window. Right under the cassette, at its width, sits its volume slot (`VOL`, a slide **fader** and a VFD readout). Beside it (below it on phones): a **key bank** of transport keys (◀◀ ▶/❚❚ ▶▶), the speakers it plays on as small lamp tags, and a `ROUTE` key.
 - **Speaker selector (outputs):** each connected device is a row with a mini grille badge (kind icon in the middle), name, VFD readout (`BT · 145 MS · DEFAULT`), its own fader, and a latching `FALLBACK` key with a lamp.
 - **Memory (saved routes):** preset rows, `Spotify → Speakers + Boult`, with a `CLEAR` key.
 
 ## Controls
 
-- **Piano keys:** chunky rectangular keys on the panel, with a top highlight and a bottom edge; pressed keys travel down 2 px and lose the edge. Latching keys (fallback, picker choices) stay down and light their lamp. At least 44 × 44 px.
+- **Piano keys:** like the tape keys of an 80s boom box: a brushed-aluminium top with the legend printed in black (Barlow Condensed 700), and a darker front lip showing below it. Pressed keys travel down 3 px into the case and hide the lip; latching keys (FX, fallback) stay down and light their lamp. The main key (PLAY, a dialog's action) has a red-orange band across its top, like a REC key. Transport keys sit side by side in a **key bank**, a recessed black slot. Close/dismiss keys stay flat (no aluminium). At least 44 × 44 px.
 - **Fader:** a native `<input type=range>` drawn as a dark slot with tick marks and a chrome cap with a grip line. Keyboard and screen readers keep working. A 3-digit VFD readout (`079`) sits next to it.
 - **Lamps:** small round lamps; colour is never the only signal (text equivalents for connected/offline/playing/on).
 - **Focus:** 2 px `--accent` ring, always visible.

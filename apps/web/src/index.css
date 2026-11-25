@@ -199,8 +199,15 @@
 
   /* ---- controls ---- */
 
-  /* Chunky piano key. */
+  /*
+   * Piano key, like the tape keys on an 80s boom box: a brushed-aluminium top
+   * with the legend printed in black, and a front lip that shows below it.
+   * Pressing (or latching) pushes the key down into the case and hides the lip.
+   */
   .key {
+    --key-face:
+      repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 1px, rgba(0, 0, 0, 0.035) 1px 2px),
+      linear-gradient(180deg, #f4f4f1 0%, #d6d6d2 38%, #bdbdb8 100%);
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
@@ -209,60 +216,97 @@
     min-width: 2.75rem;
     height: 2.75rem;
     padding: 0 0.875rem;
-    border: 1px solid #000;
-    border-radius: 5px;
-    background: linear-gradient(180deg, #34343a 0%, #222226 55%, #1b1b1e 100%);
-    color: var(--ink);
+    border: 1px solid #0b0b0b;
+    border-radius: 4px 4px 3px 3px;
+    background: var(--key-face);
+    color: #121214;
     font-family: var(--font-legend);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 14px;
     letter-spacing: 0.1em;
     text-transform: uppercase;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
     white-space: nowrap;
     user-select: none;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.16),
-      0 3px 0 #050506,
-      0 5px 8px rgba(0, 0, 0, 0.45);
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -2px 0 rgba(0, 0, 0, 0.12),
+      0 4px 0 #77776f,
+      0 5px 0 #0b0b0b,
+      0 7px 9px rgba(0, 0, 0, 0.55);
     transition:
-      transform 70ms ease,
-      box-shadow 70ms ease,
+      transform 60ms ease,
+      box-shadow 60ms ease,
       filter 120ms ease;
   }
   .key:hover:not(:disabled) {
-    filter: brightness(1.15);
+    filter: brightness(1.06);
   }
   .key:active:not(:disabled),
   .key[aria-pressed="true"] {
-    transform: translateY(2px);
+    transform: translateY(3px);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      inset 0 2px 4px rgba(0, 0, 0, 0.5),
-      0 1px 0 #050506;
+      inset 0 1px 0 rgba(255, 255, 255, 0.6),
+      inset 0 3px 5px rgba(0, 0, 0, 0.22),
+      0 1px 0 #77776f,
+      0 2px 0 #0b0b0b,
+      0 2px 3px rgba(0, 0, 0, 0.5);
   }
   .key:disabled {
-    opacity: 0.4;
+    opacity: 0.45;
   }
   .key-square {
     width: 2.75rem;
     padding: 0;
   }
-  /* The chrome key: PLAY and the main action of a dialog. */
-  .key-chrome {
-    background: var(--chrome);
-    color: #111;
-    border-color: #2b2b2b;
+  /* The main key (PLAY, a dialog's action): a red-orange band across the top. */
+  .key-main {
+    background:
+      linear-gradient(180deg, var(--accent) 0 5px, rgba(0, 0, 0, 0.35) 5px 6px, transparent 6px),
+      var(--key-face);
   }
-  .key-chrome:disabled {
-    background: linear-gradient(180deg, #34343a 0%, #222226 55%, #1b1b1e 100%);
-    color: var(--ink-2);
+
+  /* A row of piano keys sitting in one slot of the case, like a tape deck's. */
+  .keybank {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 4px 4px 9px;
+    border-radius: 6px;
+    background: #050506;
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, 0.95),
+      0 1px 0 rgba(255, 255, 255, 0.08);
   }
+  .keybank > .key {
+    width: 3.5rem;
+    border-radius: 2px 2px 3px 3px;
+  }
+  .keybank > .key:first-child {
+    border-top-left-radius: 4px;
+  }
+  .keybank > .key:last-child {
+    border-top-right-radius: 4px;
+  }
+
+  /* The volume slot under a cassette. */
+  .fader-plate {
+    border-radius: 6px;
+    background: #050506;
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, 0.95),
+      0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
   /* Flat key for close / dismiss. */
   .key-ghost {
     border-color: transparent;
     background: transparent;
     box-shadow: none;
     color: var(--ink-2);
+    font-weight: 600;
+    text-shadow: none;
   }
   .key-ghost:hover:not(:disabled) {
     color: var(--ink);
@@ -270,6 +314,7 @@
   }
   .key-ghost:active:not(:disabled) {
     box-shadow: none;
+    transform: none;
   }
 
   /* A small tag: a speaker an app plays on. */
