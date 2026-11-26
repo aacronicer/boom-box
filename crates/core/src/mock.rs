@@ -109,6 +109,10 @@ impl MockBackend {
         b.add_device(device("raop_sink.Living-Room.local.192.168.1.40.7000", "Living Room (AirPlay)", DeviceKind::Network));
         b.add_stream("spotify", "Spotify", Some(media("Midnight City", "M83", true)));
         b.add_stream("firefox", "Firefox", Some(media("Lo-fi beats to relax to", "YouTube", true)));
+        // A second tab: its own stream and title, no media session (the
+        // browser's one session belongs to the first tab), as on Linux.
+        let tab = b.add_stream("firefox", "Firefox", None);
+        b.set_title(&tab, "Synthwave radio - YouTube");
         b.add_stream("steam_app_1091500", "Cyberpunk 2077", None);
         b
     }
@@ -172,6 +176,7 @@ impl MockBackend {
         st.next_stream += 1;
         let id = StreamId(format!("mock-{}", st.next_stream));
         let stream = Stream {
+            pinned: false,
             id: id.clone(),
             app_id: app_id.into(),
             app_name: app_name.into(),
@@ -185,6 +190,14 @@ impl MockBackend {
         st.streams.push(stream.clone());
         self.send(BackendEvent::StreamAdded(stream));
         id
+    }
+
+    /// Sets a stream's own title (e.g. a browser tab's).
+    pub fn set_title(&self, id: &StreamId, title: &str) {
+        let _ = self.update_stream(id, |s| {
+            s.title = Some(title.to_owned());
+            Ok(())
+        });
     }
 
     pub fn remove_stream(&self, id: &StreamId) {

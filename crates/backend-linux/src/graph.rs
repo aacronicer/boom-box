@@ -30,6 +30,9 @@ pub struct NodeEntry {
     pub mute: bool,
     /// Playback latency from the node's `Latency` param (sinks only), once known.
     pub latency: Option<Latency>,
+    /// PipeWire reports the node running: audio is flowing (a paused browser
+    /// tab goes idle). Tells apart tabs that share one media session.
+    pub running: bool,
 }
 
 /// The minimum playback latency a sink reports in its `Latency` param, Input
@@ -184,6 +187,8 @@ pub struct Graph {
 pub struct GraphStream {
     pub stream: Stream,
     pub node_id: u32,
+    /// Audio is flowing right now (see [`NodeEntry::running`]).
+    pub running: bool,
     pub pid: Option<u32>,
     /// Names to match against MPRIS players: app id, app name, binary.
     pub hints: Vec<String>,
@@ -324,6 +329,7 @@ impl Graph {
                     .map(str::to_owned);
                 Some(GraphStream {
                     stream: Stream {
+                        pinned: false,
                         id: StreamId::new(serial.to_string()),
                         app_id,
                         app_name,
@@ -335,6 +341,7 @@ impl Graph {
                         media: None,
                     },
                     node_id: n.id,
+                    running: n.running,
                     pid: n.prop("application.process.id").and_then(|p| p.parse().ok()),
                     hints,
                 })
@@ -554,7 +561,7 @@ mod tests {
     }
 
     fn node(id: u32, pairs: &[(&str, &str)], volumes: Vec<f32>) -> NodeEntry {
-        NodeEntry { id, props: props(pairs), volumes, mute: false, latency: None }
+        NodeEntry { id, props: props(pairs), volumes, ..Default::default() }
     }
 
     /// The graph seen on the dev machine: built-in analog + a Bluetooth headset,

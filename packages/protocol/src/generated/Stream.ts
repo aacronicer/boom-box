@@ -28,4 +28,9 @@ device_ids: Array<DeviceId>,
 /**
  * Volume 0–100.
  */
-volume: number, muted: boolean, media: MediaInfo | null, };
+volume: number, muted: boolean, media: MediaInfo | null, 
+/**
+ * Routed on its own ("only this tab"), apart from its app's saved route.
+ * Set by the engine; backends always report `false`. Ends with the stream.
+ */
+pinned: boolean, };

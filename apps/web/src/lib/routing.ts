@@ -27,9 +27,31 @@ export function initialSelection(
   devices: readonly Device[],
 ): DeviceId[] {
   const route = routes.find((r) => r.app_id === stream.app_id);
-  const ids = route && route.device_ids.length > 0 ? route.device_ids : stream.device_ids;
+  // A tab routed on its own starts from where it plays, not its app's route.
+  const ids = !stream.pinned && route && route.device_ids.length > 0 ? route.device_ids : stream.device_ids;
   const known = new Set(devices.map((d) => d.id));
   return [...new Set(ids)].filter((id) => known.has(id));
+}
+
+/** App ids of browsers, whose streams are tabs. */
+const BROWSERS = /^(firefox|librewolf|waterfox|google-chrome|chrome|chromium|brave|msedge|microsoft-edge|opera|vivaldi|zen|floorp|epiphany)/;
+
+/** What one of an app's streams is called: a tab for browsers, else a stream. */
+export function streamNoun(appId: string): "tab" | "stream" {
+  return BROWSERS.test(appId.toLowerCase()) ? "tab" : "stream";
+}
+
+/** How many live streams the stream's app has (e.g. playing browser tabs). */
+export function siblingCount(streams: readonly Stream[], stream: Stream): number {
+  return streams.filter((s) => s.app_id === stream.app_id).length;
+}
+
+/**
+ * Whether routing this stream should move only it: when its app has several
+ * streams (tabs), each one goes its own way and nothing is saved.
+ */
+export function routesAlone(streams: readonly Stream[], stream: Stream): boolean {
+  return siblingCount(streams, stream) > 1;
 }
 
 export type AllState = "all" | "some" | "none";

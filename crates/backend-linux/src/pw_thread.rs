@@ -423,16 +423,26 @@ fn run(
                     let listener = node
                         .add_listener_local()
                         .info(move |info| {
-                            // Info events carry props only when PROPS is in the
-                            // change mask; otherwise the dict is empty, so never
-                            // replace — merge, and only when props changed.
-                            if !info.change_mask().contains(NodeChangeMask::PROPS) {
-                                return;
-                            }
-                            if let Some(dict) = info.props() {
-                                if let Some(n) = st_info.borrow_mut().graph.nodes.get_mut(&id) {
-                                    n.props.extend(dict_to_props(dict));
+                            let mask = info.change_mask();
+                            let mut changed = false;
+                            {
+                                let mut s = st_info.borrow_mut();
+                                let Some(n) = s.graph.nodes.get_mut(&id) else { return };
+                                if mask.contains(NodeChangeMask::STATE) {
+                                    let running = matches!(info.state(), pw::node::NodeState::Running);
+                                    changed |= std::mem::replace(&mut n.running, running) != running;
                                 }
+                                // Info events carry props only when PROPS is in the
+                                // change mask; otherwise the dict is empty, so never
+                                // replace — merge, and only when props changed.
+                                if mask.contains(NodeChangeMask::PROPS)
+                                    && let Some(dict) = info.props()
+                                {
+                                    n.props.extend(dict_to_props(dict));
+                                    changed = true;
+                                }
+                            }
+                            if changed {
                                 publish(&st_info, &tx_info);
                             }
                         })
@@ -472,7 +482,7 @@ fn run(
                         node.subscribe_params(&[ParamType::Props]);
                     }
                     let mut s = st.borrow_mut();
-                    s.graph.nodes.insert(id, NodeEntry { id, props, volumes: Vec::new(), mute: false, latency: None });
+                    s.graph.nodes.insert(id, NodeEntry { id, props, ..Default::default() });
                     s.nodes.insert(id, (node, listener));
                 }
                 ObjectType::Device => {

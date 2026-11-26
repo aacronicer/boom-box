@@ -288,6 +288,7 @@ impl Model {
                     volume: level_from_scalar(lead.volume),
                     muted: lead.muted,
                     media: found.map(|m| m.media.clone()),
+                    pinned: false,
                 },
             );
             meta.insert(id, StreamMeta { pid, media_source: found.map(|m| m.source.clone()) });

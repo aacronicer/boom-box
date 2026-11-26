@@ -20,4 +20,4 @@ export type { Stream } from "./generated/Stream";
 export type { StreamId } from "./generated/StreamId";
 export type { VolumeTarget } from "./generated/VolumeTarget";
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;

@@ -10,6 +10,9 @@ import {
   bluetoothAdapters,
   chipName,
   initialSelection,
+  routesAlone,
+  siblingCount,
+  streamNoun,
   joinNames,
   pickerDevices,
   pickerWarnings,
@@ -41,6 +44,7 @@ const stream = (over: Partial<Stream> = {}): Stream => ({
   app_id: "spotify",
   app_name: "Spotify",
   title: null,
+  pinned: false,
   icon: null,
   device_ids: ["a"],
   volume: 80,
@@ -396,4 +400,23 @@ describe("pickerWarnings", () => {
     const w = pickerWarnings([jbl, boult, living], ["jbl", "boult", "living"]);
     expect(kinds(w)).toEqual(["shared_radio", "slow_member"]);
   });
+});
+
+test("several streams of one app route alone; browser streams are tabs", () => {
+  const a = stream({ id: "1", app_id: "firefox" });
+  const b = stream({ id: "2", app_id: "firefox" });
+  const c = stream({ id: "3", app_id: "spotify" });
+  expect(siblingCount([a, b, c], a)).toBe(2);
+  expect(routesAlone([a, b, c], a)).toBe(true);
+  expect(routesAlone([a, b, c], c)).toBe(false);
+  expect(streamNoun("firefox")).toBe("tab");
+  expect(streamNoun("google-chrome")).toBe("tab");
+  expect(streamNoun("steam_app_1091500")).toBe("stream");
+});
+
+test("a pinned tab's picker starts from where it plays", () => {
+  const devs = [device("a"), device("b")];
+  const routes = [{ app_id: "firefox", app_name: "Firefox", device_ids: ["b"], volume: null }];
+  expect(initialSelection(stream({ app_id: "firefox", device_ids: ["a"] }), routes, devs)).toEqual(["b"]);
+  expect(initialSelection(stream({ app_id: "firefox", device_ids: ["a"], pinned: true }), routes, devs)).toEqual(["a"]);
 });

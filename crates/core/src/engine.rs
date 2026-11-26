@@ -59,6 +59,9 @@ struct State {
     /// The last non-empty device set each stream played on. Survives the unlink
     /// that happens just before a device disappears, so fallback knows what moved.
     last_devices: HashMap<StreamId, Vec<DeviceId>>,
+    /// Streams routed on their own ("only this tab"): their devices win over
+    /// the app's saved route. Not saved; dropped when the stream ends.
+    pins: HashMap<StreamId, Vec<DeviceId>>,
 }
 
 impl State {
@@ -96,11 +99,29 @@ impl State {
         self.fallback.clone().filter(|f| Some(f) != except && self.connected(f))
     }
 
-    /// Where a stream should play, given its app's saved route: the route's
-    /// connected devices, else the fallback. `None` = no opinion.
+    /// Updates a stream's `pinned` flag and tells clients.
+    fn set_pinned(&mut self, id: &StreamId, pinned: bool, emit: impl FnOnce(Event)) {
+        if let Some(stream) = self.streams.get_mut(id)
+            && stream.pinned != pinned
+        {
+            stream.pinned = pinned;
+            emit(Event::StreamChanged { stream: stream.clone() });
+        }
+    }
+
+    /// The devices a stream is meant for: its own pin, else its app's saved route.
+    fn route_devices(&self, stream: &Stream) -> Option<&[DeviceId]> {
+        match self.pins.get(&stream.id) {
+            Some(pin) => Some(pin),
+            None => self.routes.get(&stream.app_id).map(|r| r.device_ids.as_slice()),
+        }
+    }
+
+    /// Where a stream should play, given its pin or its app's saved route: the
+    /// connected ones, else the fallback. `None` = no opinion.
     fn desired_devices(&self, stream: &Stream) -> Option<Vec<DeviceId>> {
-        let route = self.routes.get(&stream.app_id)?;
-        let live = self.connected_only(&route.device_ids);
+        let wanted = self.route_devices(stream)?;
+        let live = self.connected_only(wanted);
         if live.is_empty() { self.live_fallback(None).map(|f| vec![f]) } else { Some(live) }
     }
 
@@ -387,6 +408,7 @@ impl Engine {
             }
             BackendEvent::StreamRemoved(id) => {
                 st.last_devices.remove(&id);
+                st.pins.remove(&id);
                 if st.streams.remove(&id).is_some() {
                     self.emit(Event::StreamEnded { stream_id: id });
                 }
@@ -424,7 +446,7 @@ impl Engine {
             // Compare with where the stream really is: an unlinked stream is
             // nowhere, whatever it last played on.
             if want.contains(&device.id) && st.connected_only(&stream.device_ids) != want {
-                if st.routes.get(&stream.app_id).is_some_and(|r| r.device_ids.contains(&device.id)) {
+                if st.route_devices(stream).is_some_and(|d| d.contains(&device.id)) {
                     restored.push(stream.app_name.clone());
                 }
                 actions.push(Action::Route(stream.id.clone(), want));
@@ -457,7 +479,7 @@ impl Engine {
             .filter(|s| {
                 s.device_ids.contains(&id)
                     || st.last_devices.get(&s.id).is_some_and(|l| l.contains(&id))
-                    || st.routes.get(&s.app_id).is_some_and(|r| r.device_ids.contains(&id))
+                    || st.route_devices(s).is_some_and(|d| d.contains(&id))
             })
             .collect();
 
@@ -471,7 +493,7 @@ impl Engine {
             let want = st.desired_devices(stream).or_else(|| fallback.clone().map(|f| vec![f]));
             match want {
                 // Still has other connected members of its set: keeps playing there.
-                Some(w) if st.routes.get(&stream.app_id).is_some_and(|r| r.device_ids.iter().any(|d| w.contains(d))) => {
+                Some(w) if st.route_devices(stream).is_some_and(|d| d.iter().any(|d| w.contains(d))) => {
                     if current != w {
                         actions.push(Action::Route(stream.id.clone(), w.clone()));
                     }
@@ -539,7 +561,8 @@ impl Engine {
         }
     }
 
-    fn on_stream_added(&self, st: &mut State, stream: Stream) -> Vec<Action> {
+    fn on_stream_added(&self, st: &mut State, mut stream: Stream) -> Vec<Action> {
+        stream.pinned = st.pins.contains_key(&stream.id);
         if !stream.device_ids.is_empty() {
             st.last_devices.insert(stream.id.clone(), stream.device_ids.clone());
         }
@@ -560,7 +583,8 @@ impl Engine {
         actions
     }
 
-    fn on_stream_changed(&self, st: &mut State, stream: Stream) {
+    fn on_stream_changed(&self, st: &mut State, mut stream: Stream) {
+        stream.pinned = st.pins.contains_key(&stream.id);
         if !stream.device_ids.is_empty() {
             st.last_devices.insert(stream.id.clone(), stream.device_ids.clone());
         }
@@ -589,6 +613,7 @@ impl Engine {
             || old.app_name != stream.app_name
             || old.title != stream.title
             || old.icon != stream.icon
+            || old.pinned != stream.pinned
         {
             self.emit(Event::StreamChanged { stream });
         }
@@ -619,7 +644,10 @@ impl Engine {
             Command::WatchLevels { .. } => Err(EngineError::NotEngineCommand("watch_levels")),
             Command::AllowPhones {} => Err(EngineError::NotEngineCommand("allow_phones")),
             Command::AnswerPairRequest { .. } => Err(EngineError::NotEngineCommand("answer_pair_request")),
-            Command::Route { stream_id, device_ids } => self.route(&stream_id, &device_ids).await,
+            Command::Route { stream_id, device_ids, only_stream: Some(true) } => {
+                self.route_stream(&stream_id, &device_ids).await
+            }
+            Command::Route { stream_id, device_ids, .. } => self.route(&stream_id, &device_ids).await,
             Command::Unroute { stream_id } => self.unroute(&stream_id).await,
             Command::ForgetRoute { app_id } => self.forget_route(&app_id),
             Command::SetVolume { target, level } => self.set_volume(target, level).await,
@@ -672,10 +700,19 @@ impl Engine {
             }
             // Always (re)apply: our view of where a stream is may lag behind a
             // route sent a moment ago, and the backend treats repeats as no-ops.
+            // The stream routed here follows its app again; tabs routed on
+            // their own keep their pins.
+            if st.pins.remove(stream_id).is_some() {
+                st.set_pinned(stream_id, false, |e| self.emit(e));
+            }
             let targets: Vec<StreamId> = if live.is_empty() {
                 Vec::new()
             } else {
-                st.streams.values().filter(|s| s.app_id == app_id).map(|s| s.id.clone()).collect()
+                st.streams
+                    .values()
+                    .filter(|s| s.app_id == app_id && !st.pins.contains_key(&s.id))
+                    .map(|s| s.id.clone())
+                    .collect()
             };
             (targets, live)
         };
@@ -685,8 +722,60 @@ impl Engine {
         Ok(())
     }
 
+    /// Moves just this stream (e.g. one browser tab of several) and pins it
+    /// there, without saving anything: the app's saved route and its other
+    /// streams stay as they are. Fallback and restore apply to the pin as to
+    /// an app route, until the stream ends.
+    pub async fn route_stream(&self, stream_id: &StreamId, device_ids: &[DeviceId]) -> EngineResult<()> {
+        let device_ids = normalize_devices(device_ids.to_vec());
+        if device_ids.is_empty() {
+            return Err(EngineError::InvalidCommand("pick at least one device".into()));
+        }
+        let live = {
+            let mut st = self.state();
+            if !st.streams.contains_key(stream_id) {
+                return Err(EngineError::UnknownStream(stream_id.clone()));
+            }
+            if let Some(unknown) = device_ids.iter().find(|d| !st.devices.contains_key(*d)) {
+                return Err(EngineError::UnknownDevice(unknown.clone()));
+            }
+            st.pins.insert(stream_id.clone(), device_ids.clone());
+            st.set_pinned(stream_id, true, |e| self.emit(e));
+            let live = st.connected_only(&device_ids);
+            if live.len() < device_ids.len() {
+                let offline: Vec<DeviceId> = device_ids.iter().filter(|d| !live.contains(d)).cloned().collect();
+                self.notice(
+                    NoticeLevel::Info,
+                    format!("{} is offline. This stream joins it when it connects.", st.device_names(&offline)),
+                );
+            }
+            live
+        };
+        if !live.is_empty() {
+            self.inner.backend.route(stream_id, &live).await?;
+        }
+        Ok(())
+    }
+
     /// Forgets the app's route and lets the OS put its streams on the default device.
     pub async fn unroute(&self, stream_id: &StreamId) -> EngineResult<()> {
+        // A stream routed on its own goes back to following its app.
+        let unpinned = {
+            let mut st = self.state();
+            if st.pins.remove(stream_id).is_some() {
+                st.set_pinned(stream_id, false, |e| self.emit(e));
+                let stream = st.streams.get(stream_id).cloned();
+                Some(stream.and_then(|s| st.desired_devices(&s)))
+            } else {
+                None
+            }
+        };
+        if let Some(want) = unpinned {
+            return match want {
+                Some(devices) => Ok(self.inner.backend.route(stream_id, &devices).await?),
+                None => Ok(self.inner.backend.unroute(stream_id).await?),
+            };
+        }
         let targets: Vec<StreamId> = {
             let mut st = self.state();
             let app_id = st
@@ -698,7 +787,11 @@ impl Engine {
             if self.inner.store.delete_route(&app_id)? | st.routes.remove(&app_id).is_some() {
                 self.emit(Event::RoutesChanged { routes: st.routes_vec() });
             }
-            st.streams.values().filter(|s| s.app_id == app_id).map(|s| s.id.clone()).collect()
+            st.streams
+                .values()
+                .filter(|s| s.app_id == app_id && !st.pins.contains_key(&s.id))
+                .map(|s| s.id.clone())
+                .collect()
         };
         for s in targets {
             self.inner.backend.unroute(&s).await?;
@@ -782,7 +875,7 @@ impl Engine {
                     .streams
                     .values()
                     .filter(|s| {
-                        st.routes.get(&s.app_id).is_some_and(|r| st.connected_only(&r.device_ids).is_empty())
+                        st.route_devices(s).is_some_and(|d| st.connected_only(d).is_empty())
                             && st.connected_only(&s.device_ids) != [fb.clone()]
                     })
                     .map(|s| Action::Route(s.id.clone(), vec![fb.clone()]))

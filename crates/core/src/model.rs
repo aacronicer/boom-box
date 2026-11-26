@@ -142,6 +142,9 @@ pub struct Stream {
     pub volume: u8,
     pub muted: bool,
     pub media: Option<MediaInfo>,
+    /// Routed on its own ("only this tab"), apart from its app's saved route.
+    /// Set by the engine; backends always report `false`. Ends with the stream.
+    pub pinned: bool,
 }
 
 /// A saved per-app route: "when `app_id` plays, send it to `device_ids`"

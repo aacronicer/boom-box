@@ -9,7 +9,7 @@ import { memo, useState } from "react";
 
 import { command } from "../lib/client";
 import { initials, safeArtwork, streamSubtitle, streamTitle } from "../lib/format";
-import { type DeviceChip as DeviceChipInfo, chipName, streamChips, summarize } from "../lib/routing";
+import { type DeviceChip as DeviceChipInfo, chipName, streamChips, streamNoun, summarize } from "../lib/routing";
 import { useApp } from "../store";
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon, ResetIcon, SpeakersIcon } from "./Icons";
 import { VolumePlate } from "./VolumeSlider";
@@ -140,6 +140,11 @@ function DeckKeys({ stream, picking, onRoute }: { stream: Stream; picking: boole
   const send = (action: MediaAction) => void command({ type: "media", stream_id: stream.id, action });
   const name = stream.app_name;
   const legends = ["Rew", playing ? "Pause" : "Play", "FF", "Route"];
+  // A browser's one media session belongs to another of its tabs: say why
+  // these keys are off instead of letting them drive that tab.
+  const sessionElsewhere = useApp(
+    (s) => !media && s.streams.some((x) => x.app_id === stream.app_id && x.id !== stream.id && x.media !== null),
+  );
 
   return (
     <div className="flex flex-col gap-1">
@@ -150,7 +155,12 @@ function DeckKeys({ stream, picking, onRoute }: { stream: Stream; picking: boole
           </span>
         ))}
       </div>
-      <div className="deck-keys keybank" role="group" aria-label={`${name} controls`}>
+      <div
+        className="deck-keys keybank"
+        role="group"
+        aria-label={`${name} controls`}
+        title={sessionElsewhere ? `${name} only lets Boom Box control the ${streamNoun(stream.app_id)} it reports as playing` : undefined}
+      >
         <button type="button" className="key" disabled={!media?.can_previous} onClick={() => send("previous")} aria-label={`Previous track in ${name}`}>
           <PrevIcon size={18} />
         </button>
@@ -297,13 +307,25 @@ export const StreamCard = memo(function StreamCard({ stream, index = 0 }: { stre
               Out
             </span>
             <Outputs chips={chips} devices={devices} />
-            {route && (
+            {stream.pinned && (
+              <span
+                className="vfd ml-auto shrink-0 text-[11px] tracking-[0.06em] uppercase"
+                title={`Routed on its own; ${stream.app_name}'s other ${streamNoun(stream.app_id)}s are unaffected`}
+              >
+                This {streamNoun(stream.app_id)} only
+              </span>
+            )}
+            {(route || stream.pinned) && (
               <button
                 type="button"
                 onClick={() => void command({ type: "unroute", stream_id: stream.id })}
-                className="key key-square key-ghost -mr-2 ml-auto"
-                aria-label={`Reset ${stream.app_name} to the default speaker`}
-                title="Reset to default speaker"
+                className={`key key-square key-ghost -mr-2 ${stream.pinned ? "" : "ml-auto"}`}
+                aria-label={
+                  stream.pinned
+                    ? `Let this ${streamNoun(stream.app_id)} follow ${stream.app_name} again`
+                    : `Reset ${stream.app_name} to the default speaker`
+                }
+                title={stream.pinned ? `Follow ${stream.app_name} again` : "Reset to default speaker"}
               >
                 <ResetIcon size={16} />
               </button>

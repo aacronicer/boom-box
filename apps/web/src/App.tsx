@@ -34,6 +34,7 @@ import { StreamCard, StreamPreview } from "./components/StreamCard";
 import { Toasts } from "./components/Toasts";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { command } from "./lib/client";
+import { routesAlone } from "./lib/routing";
 import { useApp } from "./store";
 
 /**
@@ -105,8 +106,12 @@ function Dashboard() {
     const streamId = e.active.data.current?.streamId as string | undefined;
     const deviceId = e.over?.data.current?.deviceId as string | undefined;
     if (streamId && deviceId) {
-      // A drop means "only here": it replaces the app's whole device set.
-      void command({ type: "route", stream_id: streamId, device_ids: [deviceId] });
+      // A drop means "only here": it replaces the app's whole device set, or
+      // just this tab's when the app has several streams (browser tabs).
+      const { streams } = useApp.getState();
+      const stream = streams.find((s) => s.id === streamId);
+      const alone = stream ? routesAlone(streams, stream) : false;
+      void command({ type: "route", stream_id: streamId, device_ids: [deviceId], only_stream: alone });
     }
   };
 

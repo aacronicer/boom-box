@@ -6,8 +6,10 @@ import type { Device, Stream } from "@boombox/protocol";
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 
 import { command } from "../lib/client";
-import { kindLabel, latencyLabel } from "../lib/format";
+import { kindLabel, latencyLabel, streamTitle } from "../lib/format";
 import {
+  siblingCount,
+  streamNoun,
   type AllState,
   adapterOf,
   allConnectedState,
@@ -110,6 +112,10 @@ function PickerSheet({ stream }: { stream: Stream }) {
     return new Set(initialSelection(stream, s.routes, s.devices));
   });
   const firstRef = useRef<HTMLInputElement>(null);
+  // Several streams of this app (browser tabs): route just this one, or all.
+  const siblings = useApp((s) => siblingCount(s.streams, stream));
+  const noun = streamNoun(stream.app_id);
+  const [alone, setAlone] = useState(siblings > 1);
 
   const list = pickerDevices(devices, route?.device_ids);
   const connected = list.filter((d) => d.connected);
@@ -123,7 +129,7 @@ function PickerSheet({ stream }: { stream: Stream }) {
   const play = () => {
     if (count === 0) return;
     close();
-    void command({ type: "route", stream_id: stream.id, device_ids: chosen });
+    void command({ type: "route", stream_id: stream.id, device_ids: chosen, only_stream: siblings > 1 && alone });
   };
   const reset = () => {
     close();
@@ -131,6 +137,8 @@ function PickerSheet({ stream }: { stream: Stream }) {
   };
 
   const name = stream.app_name;
+  const onlyThis = siblings > 1 && alone;
+  const what = onlyThis ? `this ${noun}` : name;
 
   return (
     <Sheet
@@ -147,16 +155,36 @@ function PickerSheet({ stream }: { stream: Stream }) {
             Speaker selector
           </p>
           <h2 id="picker-title" className="mt-1.5 truncate text-[17px] leading-tight font-semibold">
-            Play {name} on…
+            Play {onlyThis ? streamTitle(stream) : name} on…
           </h2>
           <p id="picker-desc" className="mt-1 text-[13px] text-ink-2">
-            Pick one or more. Boom Box remembers this for {name}.
+            {onlyThis
+              ? `Pick one or more. Only ${what} moves, until it closes; ${name}'s other ${noun}s stay where they are.`
+              : `Pick one or more. Boom Box remembers this for ${name}.`}
           </p>
         </div>
         <button type="button" onClick={close} className="key key-square key-ghost" aria-label="Close">
           <CloseIcon size={18} />
         </button>
       </div>
+
+      {siblings > 1 && (
+        <div className="shrink-0 border-b border-rule px-5 py-3">
+          <p className="legend mb-2 text-[11px] text-ink-2" aria-hidden="true">
+            {name} has {siblings} {noun}s playing
+          </p>
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label={`Which ${noun}s to move`}>
+            <button type="button" className="key" aria-pressed={alone} onClick={() => setAlone(true)}>
+              <span className={`lamp ${alone ? "lamp-vfd" : ""}`} aria-hidden="true" />
+              Only this {noun}
+            </button>
+            <button type="button" className="key" aria-pressed={!alone} onClick={() => setAlone(false)}>
+              <span className={`lamp ${!alone ? "lamp-vfd" : ""}`} aria-hidden="true" />
+              All {siblings} {noun}s
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {list.length === 0 ? (
@@ -225,11 +253,18 @@ function PickerSheet({ stream }: { stream: Stream }) {
           {primaryLabel(count)}
         </button>
         <div className="mt-2 flex items-center gap-2">
-          {route && (
+          {stream.pinned ? (
             <button type="button" onClick={reset} className="key key-ghost -ml-3.5">
               <ResetIcon size={16} />
-              Reset to default
+              Follow {name} again
             </button>
+          ) : (
+            route && (
+              <button type="button" onClick={reset} className="key key-ghost -ml-3.5">
+                <ResetIcon size={16} />
+                Reset to default
+              </button>
+            )
           )}
           <button type="button" onClick={close} className="key key-ghost -mr-3.5 ml-auto">
             Cancel

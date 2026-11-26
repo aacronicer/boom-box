@@ -44,6 +44,7 @@ const stream = (id: string, over: Partial<Stream> = {}): Stream => ({
   app_id: `app${id}`,
   app_name: `App ${id}`,
   title: null,
+  pinned: false,
   icon: null,
   device_ids: ["a"],
   volume: 80,

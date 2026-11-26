@@ -35,11 +35,13 @@ pub struct PipeWireBackend {
     levels: watch::Receiver<Levels>,
 }
 
-fn media_lookup(media: Option<&MediaSessions>) -> impl Fn(&GraphStream) -> Option<MediaInfo> + '_ {
+/// The MPRIS player for a stream, keyed by its bus name so the model can tell
+/// when several streams (browser tabs) share one.
+fn media_lookup(media: Option<&MediaSessions>) -> impl Fn(&GraphStream) -> Option<(String, MediaInfo)> + '_ {
     move |gs| {
         let sessions = media?;
         let hints: Vec<&str> = gs.hints.iter().map(String::as_str).collect();
-        sessions.find(gs.pid, &hints).map(|p| p.media)
+        sessions.find(gs.pid, &hints).map(|p| (p.bus_name, p.media))
     }
 }
 
@@ -216,13 +218,19 @@ impl AudioBackend for PipeWireBackend {
         let Some(sessions) = &self.media else {
             return Err(BackendError::Unsupported("media controls need a D-Bus session".into()));
         };
-        let gs = self
-            .shared()
-            .model
-            .meta
-            .get(stream)
-            .cloned()
-            .ok_or_else(|| BackendError::UnknownStream(stream.clone()))?;
+        let (gs, owns_session) = {
+            let sh = self.shared();
+            let gs = sh.model.meta.get(stream).cloned().ok_or_else(|| BackendError::UnknownStream(stream.clone()))?;
+            (gs, sh.model.streams.get(stream).is_some_and(|s| s.media.is_some()))
+        };
+        // A browser's one media session belongs to one tab; another tab's keys
+        // would pause the wrong one.
+        if !owns_session {
+            return Err(BackendError::Unsupported(format!(
+                "{} only lets Boom Box control the tab it reports as playing",
+                gs.stream.app_name
+            )));
+        }
         let hints: Vec<&str> = gs.hints.iter().map(String::as_str).collect();
         let player = sessions
             .find(gs.pid, &hints)

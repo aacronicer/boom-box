@@ -98,7 +98,7 @@ async fn route_moves_every_stream_of_the_app_and_is_saved() {
     assert_eq!(snap.streams.len(), 3);
     assert_eq!(snap.devices.len(), 3);
 
-    engine.handle(Command::Route { stream_id: tab1.clone(), device_ids: vec![JBL.into()] }).await.unwrap();
+    engine.handle(Command::Route { stream_id: tab1.clone(), device_ids: vec![JBL.into()], only_stream: None }).await.unwrap();
     wait_for(&mut rx, |e| is_route_to(e, &tab1, JBL)).await;
     wait_for(&mut rx, |e| is_route_to(e, &tab2, JBL)).await;
     assert_eq!(b.stream(&spotify).unwrap().device_ids[0].as_str(), SPEAKERS);
@@ -446,4 +446,61 @@ async fn reconnect_restores_a_stream_left_unlinked() {
 
     b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
     wait_on(&b, &s, JBL).await;
+}
+
+/// Two tabs of one browser: routing one tab "only" leaves the other alone.
+#[tokio::test]
+async fn one_tab_routes_on_its_own() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let tab_a = play(&engine, &b, "firefox", None).await;
+    let tab_b = play(&engine, &b, "firefox", None).await;
+    wait_on(&b, &tab_a, SPEAKERS).await;
+    wait_on(&b, &tab_b, SPEAKERS).await;
+
+    engine.handle(Command::Route { stream_id: tab_a.clone(), device_ids: vec![JBL.into()], only_stream: Some(true) }).await.unwrap();
+    wait_on(&b, &tab_a, JBL).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(b.stream(&tab_b).unwrap().device_ids, vec![DeviceId::from(SPEAKERS)], "the other tab stays");
+    let snap = engine.snapshot();
+    assert!(snap.routes.is_empty(), "nothing is saved for a single tab");
+    assert!(snap.streams.iter().find(|s| s.id == tab_a).unwrap().pinned);
+    assert!(!snap.streams.iter().find(|s| s.id == tab_b).unwrap().pinned);
+
+    // Routing the app (the other tab) saves the app route but leaves the pinned tab.
+    engine.route(&tab_b, &[DAC.into()]).await.unwrap();
+    wait_on(&b, &tab_b, DAC).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(b.stream(&tab_a).unwrap().device_ids, vec![DeviceId::from(JBL)], "pinned tab keeps its speaker");
+
+    // Reset on the pinned tab: it follows its app again.
+    engine.unroute(&tab_a).await.unwrap();
+    wait_on(&b, &tab_a, DAC).await;
+    assert!(!engine.snapshot().streams.iter().find(|s| s.id == tab_a).unwrap().pinned);
+}
+
+/// A pinned tab falls back when its speaker goes and comes back with it.
+#[tokio::test]
+async fn a_pinned_tab_falls_back_and_comes_back() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let tab_a = play(&engine, &b, "firefox", None).await;
+    let tab_b = play(&engine, &b, "firefox", None).await;
+    engine.set_fallback(Some(DAC.into())).await.unwrap();
+    engine.route_stream(&tab_a, &[JBL.into()]).await.unwrap();
+    wait_on(&b, &tab_a, JBL).await;
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+
+    b.remove_device(&JBL.into());
+    wait_for(&mut rx, |e| matches!(e, Event::DeviceDisconnected { .. })).await;
+    wait_on(&b, &tab_a, DAC).await;
+    assert_eq!(b.stream(&tab_b).unwrap().device_ids, vec![DeviceId::from(SPEAKERS)]);
+
+    b.add_device(device(JBL, "JBL", DeviceKind::Bluetooth));
+    wait_for(&mut rx, |e| matches!(e, Event::DeviceConnected { .. })).await;
+    wait_on(&b, &tab_a, JBL).await;
+
+    // The pin ends with the stream.
+    b.remove_stream(&tab_a);
+    wait_for(&mut rx, |e| matches!(e, Event::StreamEnded { .. })).await;
 }

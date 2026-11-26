@@ -20,7 +20,7 @@ use crate::model::{AppId, Device, DeviceId, Levels, MediaAction, MediaInfo, Save
 use crate::network::FirewallStatus;
 
 /// Bumped on every breaking protocol change.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// A message from a client to the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -49,7 +49,17 @@ pub enum Command {
     Auth { token: String },
     /// Send the stream's app to one or more devices (all at once, in sync) and
     /// remember it. Offline devices are saved and join when they connect.
-    Route { stream_id: StreamId, device_ids: Vec<DeviceId> },
+    ///
+    /// With `only_stream`, only this stream moves (e.g. one browser tab of
+    /// several) and nothing is saved: the app's saved route and its other
+    /// streams stay as they are, until the stream ends.
+    Route {
+        stream_id: StreamId,
+        device_ids: Vec<DeviceId>,
+        #[serde(default)]
+        #[ts(optional)]
+        only_stream: Option<bool>,
+    },
     /// Forget the app's saved route and send it back to the default device.
     Unroute { stream_id: StreamId },
     /// Forget a saved route without touching live streams.
@@ -171,7 +181,11 @@ mod tests {
         assert_eq!(req.req_id, Some(7));
         assert_eq!(
             req.command,
-            Command::Route { stream_id: "42".into(), device_ids: vec!["bluez_output.x".into(), "alsa".into()] }
+            Command::Route {
+                stream_id: "42".into(),
+                device_ids: vec!["bluez_output.x".into(), "alsa".into()],
+                only_stream: None,
+            }
         );
 
         let json = r#"{"type":"set_volume","target":{"stream":"42"},"level":70}"#;
