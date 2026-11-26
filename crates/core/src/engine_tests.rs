@@ -504,3 +504,63 @@ async fn a_pinned_tab_falls_back_and_comes_back() {
     b.remove_stream(&tab_a);
     wait_for(&mut rx, |e| matches!(e, Event::StreamEnded { .. })).await;
 }
+
+async fn tab(engine: &Engine, b: &MockBackend, title: &str) -> StreamId {
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+    let id = b.add_tab("firefox", "Firefox", title);
+    wait_for(&mut rx, |e| matches!(e, Event::StreamStarted { stream } if stream.id == id)).await;
+    id
+}
+
+fn is_pinned(engine: &Engine, s: &StreamId) -> bool {
+    engine.snapshot().streams.iter().find(|x| &x.id == s).is_some_and(|x| x.pinned)
+}
+
+/// A YouTube playlist in one tab on the speaker, a video in another tab on
+/// the headset: Firefox replaces the playlist tab's stream at every song.
+#[tokio::test]
+async fn the_next_song_of_a_playlist_stays_on_its_speaker() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let playlist = tab(&engine, &b, "(584) Song one - YouTube").await;
+    let video = tab(&engine, &b, "Some video - YouTube").await;
+    engine.route_stream(&playlist, &[JBL.into()]).await.unwrap();
+    engine.route_stream(&video, &[DAC.into()]).await.unwrap();
+    wait_on(&b, &playlist, JBL).await;
+    wait_on(&b, &video, DAC).await;
+
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+    b.remove_stream(&playlist);
+    wait_for(&mut rx, |e| matches!(e, Event::StreamEnded { .. })).await;
+    let next = tab(&engine, &b, "(584) Song two - YouTube").await;
+    wait_on(&b, &next, JBL).await;
+    assert!(is_pinned(&engine, &next));
+    assert_eq!(b.stream(&video).unwrap().device_ids, vec![DeviceId::from(DAC)], "the other tab is untouched");
+}
+
+/// Pausing for a while also replaces the stream; resuming brings the same title back.
+#[tokio::test]
+async fn a_resumed_video_gets_its_speaker_back_but_a_new_tab_does_not() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let video = tab(&engine, &b, "(3) A long video - YouTube").await;
+    engine.route_stream(&video, &[JBL.into()]).await.unwrap();
+    wait_on(&b, &video, JBL).await;
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+    b.remove_stream(&video);
+    wait_for(&mut rx, |e| matches!(e, Event::StreamEnded { .. })).await;
+
+    // A minute later: far past the hand-over window.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(60)).await;
+    tokio::time::resume();
+
+    let other = tab(&engine, &b, "Something else entirely").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!is_pinned(&engine, &other), "an unrelated tab doesn't take the pin");
+    assert_eq!(b.stream(&other).unwrap().device_ids, vec![DeviceId::from(SPEAKERS)]);
+
+    let resumed = tab(&engine, &b, "(4) A long video - YouTube").await;
+    wait_on(&b, &resumed, JBL).await;
+    assert!(is_pinned(&engine, &resumed));
+}

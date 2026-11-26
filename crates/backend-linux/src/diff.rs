@@ -91,16 +91,7 @@ impl Model {
     }
 }
 
-/// "(584) Afsana - Niyam - YouTube" → "afsana - niyam - youtube": lower case,
-/// single spaces, no unread-count prefix.
-fn normalize_title(t: &str) -> String {
-    let t = t.trim();
-    let t = match t.strip_prefix('(').and_then(|r| r.split_once(") ")) {
-        Some((count, rest)) if !count.is_empty() && count.chars().all(|c| c.is_ascii_digit()) => rest,
-        _ => t,
-    };
-    t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
-}
+use boombox_core::model::title_key as normalize_title;
 
 /// Whether a tab's title is about this media: one contains the other
 /// ("Song - Artist - YouTube" and "Song - Artist").

@@ -16,11 +16,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::{broadcast, watch};
+use tokio::time::{Duration, Instant};
 use tracing::{debug, info, warn};
 
 use crate::backend::{AudioBackend, BackendError, BackendEvent};
 use crate::model::{
     AppId, Device, DeviceId, INTERNAL_DEVICE_PREFIX, Levels, MediaAction, SavedRoute, Stream, StreamId, clamp_level,
+    title_key,
     normalize_devices,
 };
 use crate::protocol::{Command, Event, NoticeLevel, Snapshot, VolumeTarget};
@@ -60,9 +62,32 @@ struct State {
     /// that happens just before a device disappears, so fallback knows what moved.
     last_devices: HashMap<StreamId, Vec<DeviceId>>,
     /// Streams routed on their own ("only this tab"): their devices win over
-    /// the app's saved route. Not saved; dropped when the stream ends.
+    /// the app's saved route. Not saved; handed over when the stream is
+    /// replaced (see [`EndedPin`]).
     pins: HashMap<StreamId, Vec<DeviceId>>,
+    /// Pins of streams that just ended, waiting for the stream that replaces them.
+    ended_pins: Vec<EndedPin>,
 }
+
+/// A pinned stream that ended. Browsers replace a tab's audio stream when the
+/// next song of a playlist starts and after a long pause, with nothing that
+/// ties the new stream to the tab: the pin goes to the stream that replaces
+/// it, so the tab stays on its speaker.
+struct EndedPin {
+    app_id: AppId,
+    /// The ended stream's title as a [`title_key`]: a pause and resume
+    /// brings the same title back.
+    title: Option<String>,
+    devices: Vec<DeviceId>,
+    ended: Instant,
+}
+
+/// A new stream of the same app this soon after a pinned one ended is its
+/// replacement (the playlist's next song): Firefox takes well under a second.
+const PIN_HANDOVER: Duration = Duration::from_secs(4);
+/// How long an ended pin waits for its tab to come back with the same title
+/// (a paused video resumed).
+const PIN_KEEP: Duration = Duration::from_secs(30 * 60);
 
 impl State {
     fn connected(&self, id: &DeviceId) -> bool {
@@ -97,6 +122,24 @@ impl State {
     /// The connected fallback device, unless it is `except`.
     fn live_fallback(&self, except: Option<&DeviceId>) -> Option<DeviceId> {
         self.fallback.clone().filter(|f| Some(f) != except && self.connected(f))
+    }
+
+    /// The pin of the stream `stream` replaces, if any: an ended pinned stream
+    /// of the same app with the same title (a resumed video), else one that
+    /// ended moments ago (the playlist's next song). Oldest first.
+    fn take_ended_pin(&mut self, stream: &Stream) -> Option<Vec<DeviceId>> {
+        let now = Instant::now();
+        self.ended_pins.retain(|p| now.duration_since(p.ended) < PIN_KEEP);
+        let title = stream.title.as_deref().map(title_key);
+        let same_app = |p: &EndedPin| p.app_id == stream.app_id;
+        let i = self
+            .ended_pins
+            .iter()
+            .position(|p| same_app(p) && title.is_some() && p.title == title)
+            .or_else(|| {
+                self.ended_pins.iter().position(|p| same_app(p) && now.duration_since(p.ended) < PIN_HANDOVER)
+            })?;
+        Some(self.ended_pins.remove(i).devices)
     }
 
     /// Updates a stream's `pinned` flag and tells clients.
@@ -408,7 +451,17 @@ impl Engine {
             }
             BackendEvent::StreamRemoved(id) => {
                 st.last_devices.remove(&id);
-                st.pins.remove(&id);
+                if let Some(devices) = st.pins.remove(&id)
+                    && let Some(stream) = st.streams.get(&id)
+                {
+                    let ended = EndedPin {
+                        app_id: stream.app_id.clone(),
+                        title: stream.title.as_deref().map(title_key),
+                        devices,
+                        ended: Instant::now(),
+                    };
+                    st.ended_pins.push(ended);
+                }
                 if st.streams.remove(&id).is_some() {
                     self.emit(Event::StreamEnded { stream_id: id });
                 }
@@ -562,6 +615,12 @@ impl Engine {
     }
 
     fn on_stream_added(&self, st: &mut State, mut stream: Stream) -> Vec<Action> {
+        if !st.pins.contains_key(&stream.id)
+            && let Some(devices) = st.take_ended_pin(&stream)
+        {
+            debug!(stream = %stream.id, app = %stream.app_name, "pin handed over to the replacing stream");
+            st.pins.insert(stream.id.clone(), devices);
+        }
         stream.pinned = st.pins.contains_key(&stream.id);
         if !stream.device_ids.is_empty() {
             st.last_devices.insert(stream.id.clone(), stream.device_ids.clone());

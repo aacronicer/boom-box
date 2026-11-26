@@ -172,6 +172,15 @@ impl MockBackend {
 
     /// Starts a stream on the default device and returns its id.
     pub fn add_stream(&self, app_id: &str, app_name: &str, media: Option<MediaInfo>) -> StreamId {
+        self.add_stream_titled(app_id, app_name, None, media)
+    }
+
+    /// A stream that starts with its own title, like a browser tab's.
+    pub fn add_tab(&self, app_id: &str, app_name: &str, title: &str) -> StreamId {
+        self.add_stream_titled(app_id, app_name, Some(title), None)
+    }
+
+    fn add_stream_titled(&self, app_id: &str, app_name: &str, title: Option<&str>, media: Option<MediaInfo>) -> StreamId {
         let mut st = self.lock();
         st.next_stream += 1;
         let id = StreamId(format!("mock-{}", st.next_stream));
@@ -180,7 +189,7 @@ impl MockBackend {
             id: id.clone(),
             app_id: app_id.into(),
             app_name: app_name.into(),
-            title: None,
+            title: title.map(str::to_owned),
             icon: None,
             device_ids: st.default_device().into_iter().collect(),
             volume: 100,

@@ -202,6 +202,17 @@ pub fn level_from_rms(rms: f32) -> u8 {
     (((db - LEVELS_FLOOR_DB) / -LEVELS_FLOOR_DB) * 100.0).round().clamp(0.0, 100.0) as u8
 }
 
+/// A title as a comparable key: "(584) Song - YouTube" → "song - youtube".
+/// Lower case, single spaces, no unread-count prefix (YouTube's "(584)").
+pub fn title_key(t: &str) -> String {
+    let t = t.trim();
+    let t = match t.strip_prefix('(').and_then(|r| r.split_once(") ")) {
+        Some((count, rest)) if !count.is_empty() && count.chars().all(|c| c.is_ascii_digit()) => rest,
+        _ => t,
+    };
+    t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
 /// Sorted, without duplicates: the canonical form of a device set.
 pub fn normalize_devices(mut ids: Vec<DeviceId>) -> Vec<DeviceId> {
     ids.sort();
