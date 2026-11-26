@@ -62,6 +62,7 @@ impl Default for CoreOptions {
 /// A running core. Dropping it does not stop the server; call [`shutdown`](Self::shutdown).
 pub struct RunningCore {
     api: ApiServer,
+    engine: Engine,
     addr: SocketAddr,
     local_token: String,
     server_name: String,
@@ -97,7 +98,7 @@ impl RunningCore {
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
         }
-        match self.task.take() {
+        let stopped: Result<()> = match self.task.take() {
             Some(task) => match tokio::time::timeout(Duration::from_secs(5), task).await {
                 Ok(joined) => joined.context("API server task panicked")?,
                 Err(_) => {
@@ -106,7 +107,11 @@ impl RunningCore {
                 }
             },
             None => Ok(()),
-        }
+        };
+        stopped?;
+        // Last: the backend gives back what it borrowed (WirePlumber settings on Linux).
+        self.engine.shutdown().await;
+        Ok(())
     }
 
     /// Resolves when the server stops on its own (e.g. a fatal error).
@@ -180,7 +185,7 @@ pub async fn start(opts: CoreOptions) -> Result<RunningCore> {
     let engine = Engine::start(backend, store.clone()).await.context("starting routing engine")?;
 
     let api = ApiServer::new(
-        engine,
+        engine.clone(),
         store,
         ApiConfig {
             bind: opts.bind,
@@ -207,6 +212,7 @@ pub async fn start(opts: CoreOptions) -> Result<RunningCore> {
     }));
 
     Ok(RunningCore {
+        engine,
         api,
         addr,
         local_token,

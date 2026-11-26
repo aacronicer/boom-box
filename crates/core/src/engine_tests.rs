@@ -564,3 +564,38 @@ async fn a_resumed_video_gets_its_speaker_back_but_a_new_tab_does_not() {
     wait_on(&b, &resumed, JBL).await;
     assert!(is_pinned(&engine, &resumed));
 }
+
+/// The engine tells the backend in advance where new streams start, so they
+/// can be born on the right device (Windows' audio policy does this natively).
+#[tokio::test]
+async fn birth_routes_follow_routes_pins_and_devices() {
+    let b = backend();
+    let engine = start(&b, mem_store()).await;
+    let spotify = play(&engine, &b, "spotify", None).await;
+    engine.handle(Command::Route { stream_id: spotify, device_ids: vec![JBL.into()], only_stream: None }).await.unwrap();
+    let birth = b.birth_routes();
+    assert_eq!(birth.apps, vec![("spotify".into(), vec![DeviceId::from(JBL)])]);
+
+    // A pinned tab ends: its next song should start on its speaker.
+    let playlist = tab(&engine, &b, "Song one - YouTube").await;
+    engine
+        .handle(Command::Route { stream_id: playlist.clone(), device_ids: vec![DAC.into()], only_stream: Some(true) })
+        .await
+        .unwrap();
+    let (_, mut rx) = engine.snapshot_and_subscribe();
+    b.remove_stream(&playlist);
+    wait_for(&mut rx, |e| matches!(e, Event::StreamEnded { .. })).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let birth = b.birth_routes();
+    assert_eq!(birth.handovers.len(), 1);
+    assert_eq!(birth.handovers[0].1, vec![DeviceId::from(DAC)]);
+    assert_eq!(birth.titles[0].1, "song one - youtube");
+
+    // The JBL goes away: Spotify's new streams start on the fallback instead.
+    engine.handle(Command::SetFallback { device_id: Some(SPEAKERS.into()) }).await.unwrap();
+    b.remove_device(&JBL.into());
+    wait_for(&mut rx, |e| matches!(e, Event::DeviceDisconnected { .. })).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let apps = b.birth_routes().apps;
+    assert_eq!(apps, vec![("spotify".into(), vec![DeviceId::from(SPEAKERS)])]);
+}

@@ -41,11 +41,12 @@ use tracing::{debug, info, warn};
 
 use crate::graph::{
     Graph, INTERNAL_PROP, Latency, LinkEntry, MEDIA_CLASS_PLAYBACK, MEDIA_CLASS_SINK, NodeEntry,
-    Props, RouteEntry, group_name,
+    Props, RouteEntry, app_id, group_name,
 };
 use crate::meter::Meters;
 use crate::pw_module::Module;
-use boombox_core::model::{DeviceId, Levels};
+use boombox_core::backend::BirthRoutes;
+use boombox_core::model::{DeviceId, Levels, title_key};
 
 /// Where a stream should play.
 #[derive(Debug)]
@@ -66,6 +67,11 @@ pub enum Cmd {
     SetVolume { node: u32, channels: usize, linear: f32 },
     /// Start or stop the level meters (see [`crate::meter`]).
     Metering(bool),
+    /// Where new streams should start (applied as each one appears).
+    BirthRoutes(BirthRoutes),
+    /// Give WirePlumber its settings back, wait until PipeWire has them, then
+    /// stop; the sender fires when done.
+    Shutdown(oneshot::Sender<()>),
     /// The busy sinks changed: open/close meters to match. Sent by the thread
     /// to itself, so it runs outside any other callback.
     SyncMeters,
@@ -124,6 +130,47 @@ struct State {
     meters: Option<Meters>,
     /// This thread's own command channel, for work deferred out of callbacks.
     self_cmd: Option<pw::channel::Sender<Cmd>>,
+    /// Where new streams should start, from the engine.
+    birth: BirthRoutes,
+    /// Playback nodes already placed at birth (once each).
+    born: HashSet<u32>,
+    /// WirePlumber's live settings (`sm-settings`), while bound.
+    sm_settings: Option<(u32, Metadata, MetadataListener)>,
+    /// `node.stream.restore-target` as it was before Boom Box turned it off.
+    restore_target_was: Option<Option<String>>,
+    /// Shutting down: the sync that confirms PipeWire has our last changes.
+    quitting: Option<(pw::spa::utils::result::AsyncSeq, oneshot::Sender<()>)>,
+}
+
+/// WirePlumber's per-app stream target memory. It keeps one target per app
+/// and puts every new stream there, which fights per-tab routes and makes
+/// each new stream (every song of a playlist) start on the wrong device.
+/// Boom Box owns routing while it runs, so it turns this off, and puts it
+/// back when it quits.
+const WP_RESTORE_TARGET: &str = "node.stream.restore-target";
+
+/// Places a new playback stream where Boom Box wants it before WirePlumber
+/// links it anywhere: the Linux counterpart of Windows' per-app audio
+/// policy. Returns the node and the `target.object` value to set.
+fn birth_target(s: &mut State, id: u32) -> Option<(u32, String, Option<&'static str>)> {
+    let n = s.graph.nodes.get(&id)?;
+    if !n.is_playback() || n.serial().is_none() || !s.born.insert(id) {
+        return None;
+    }
+    let app = app_id(&n.props);
+    let title = n.prop("media.name").map(title_key);
+    let devices = s.birth.lookup(&app, title.as_deref(), std::time::Instant::now())?.to_vec();
+    match devices.as_slice() {
+        [one] => {
+            let serial = s.graph.sink(one)?.serial()?;
+            Some((id, serial.to_string(), Some("Spa:Id")))
+        }
+        // A group only if its sink is already loaded; the engine sets up the rest.
+        many => {
+            let name = group_name(many);
+            s.groups.contains_key(&name).then_some((id, name, None))
+        }
+    }
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -150,6 +197,15 @@ fn publish(state: &Shared, tx: &watch::Sender<Graph>) {
                 let _ = cmd.send(Cmd::SyncMeters);
             }
         }
+    }
+}
+
+/// Gives WirePlumber its per-app stream targets back (see [`WP_RESTORE_TARGET`]).
+fn restore_wireplumber(s: &State) {
+    if let Some((_, md, _)) = &s.sm_settings {
+        let was = s.restore_target_was.clone().flatten().unwrap_or_else(|| "true".to_owned());
+        md.set_property(0, WP_RESTORE_TARGET, Some("Spa:String:JSON"), Some(&was));
+        info!(value = %was, "WirePlumber's per-app stream targets restored");
     }
 }
 
@@ -442,6 +498,15 @@ fn run(
                                     changed = true;
                                 }
                             }
+                            // First props of a new stream: point it at its device now.
+                            let placed = if changed { birth_target(&mut st_info.borrow_mut(), id) } else { None };
+                            if let Some((node, target, kind)) = placed {
+                                let s = st_info.borrow();
+                                if let Some((_, md, _)) = &s.metadata {
+                                    debug!(node, %target, "new stream placed at birth");
+                                    md.set_property(node, "target.object", kind, Some(&target));
+                                }
+                            }
                             if changed {
                                 publish(&st_info, &tx_info);
                             }
@@ -539,6 +604,30 @@ fn run(
                         st.borrow_mut().daemon_modules.insert(name.clone());
                     }
                 }
+                ObjectType::Metadata if props.get("metadata.name").map(String::as_str) == Some("sm-settings") => {
+                    let metadata: Metadata = match registry.bind(obj) {
+                        Ok(m) => m,
+                        Err(e) => return warn!(id = obj.id, "bind WirePlumber settings: {e}"),
+                    };
+                    let st_md = st.clone();
+                    let listener = metadata
+                        .add_listener_local()
+                        .property(move |subject, key, _type, value| {
+                            // The first value we hear is WirePlumber's own (sent on
+                            // bind, before our change arrives): remember it.
+                            if subject == 0 && key == Some(WP_RESTORE_TARGET) {
+                                let mut s = st_md.borrow_mut();
+                                if s.restore_target_was.is_none() {
+                                    s.restore_target_was = Some(value.map(str::to_owned));
+                                }
+                            }
+                            0
+                        })
+                        .register();
+                    metadata.set_property(0, WP_RESTORE_TARGET, Some("Spa:String:JSON"), Some("false"));
+                    info!("WirePlumber's per-app stream targets are off while Boom Box runs");
+                    st.borrow_mut().sm_settings = Some((obj.id, metadata, listener));
+                }
                 ObjectType::Metadata if props.get("metadata.name").map(String::as_str) == Some("settings") => {
                     let metadata: Metadata = match registry.bind(obj) {
                         Ok(m) => m,
@@ -607,6 +696,7 @@ fn run(
                     let s = &mut *s;
                     let unused = if s.nodes.contains_key(&id) { release_stream(s, id, None) } else { Vec::new() };
                     s.graph.nodes.remove(&id);
+                    s.born.remove(&id);
                     s.nodes.remove(&id);
                     s.graph.devices.remove(&id);
                     s.graph.routes.remove(&id);
@@ -631,6 +721,7 @@ fn run(
     // ---- core: initial sync and fatal errors ----
     let pending = core.sync(0)?;
     let main_loop_weak = main_loop.downgrade();
+    let done_loop = main_loop.downgrade();
     let st = state.clone();
     let tx = graph_tx.clone();
     let ready_done = ready.clone();
@@ -638,6 +729,24 @@ fn run(
     let _core_listener = core
         .add_listener_local()
         .done(move |id, seq| {
+            // Shutting down and PipeWire has everything we sent: stop now.
+            let finished = {
+                let mut s = st.borrow_mut();
+                match s.quitting.take() {
+                    Some((q, done)) if id == pw::core::PW_ID_CORE && seq == q => Some(done),
+                    other => {
+                        s.quitting = other;
+                        None
+                    }
+                }
+            };
+            if let Some(done) = finished {
+                let _ = done.send(());
+                if let Some(ml) = done_loop.upgrade() {
+                    ml.quit();
+                }
+                return;
+            }
             if id == pw::core::PW_ID_CORE && seq == pending {
                 if !st.borrow().initialized {
                     st.borrow_mut().initialized = true;
@@ -762,7 +871,22 @@ fn run(
                 sync_meters(&st, &meter_core);
             }
             Cmd::SyncMeters => sync_meters(&st, &meter_core),
+            Cmd::BirthRoutes(routes) => st.borrow_mut().birth = routes,
+            Cmd::Shutdown(done) => {
+                restore_wireplumber(&st.borrow());
+                match meter_core.sync(0) {
+                    Ok(seq) => st.borrow_mut().quitting = Some((seq, done)),
+                    Err(e) => {
+                        warn!("PipeWire sync on shutdown: {e}");
+                        let _ = done.send(());
+                        if let Some(ml) = main_loop_weak.upgrade() {
+                            ml.quit();
+                        }
+                    }
+                }
+            }
             Cmd::Quit => {
+                restore_wireplumber(&st.borrow());
                 if let Some(ml) = main_loop_weak.upgrade() {
                     ml.quit();
                 }

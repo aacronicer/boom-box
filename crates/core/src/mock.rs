@@ -14,7 +14,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::sync::{broadcast, watch};
 
-use crate::backend::{AudioBackend, BackendError, BackendEvent, BackendResult};
+use crate::backend::{AudioBackend, BackendError, BackendEvent, BackendResult, BirthRoutes};
 use crate::model::{
     Device, DeviceId, DeviceKind, Levels, MediaAction, MediaInfo, PlaybackState, Stream, StreamId,
     clamp_level,
@@ -41,6 +41,8 @@ pub struct MockBackend {
     levels: watch::Sender<Levels>,
     /// The fake meter task while metering is on.
     meter: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The last birth routes the engine sent.
+    birth: Mutex<BirthRoutes>,
 }
 
 /// Something is audible: a stream on a device that isn't paused.
@@ -94,6 +96,7 @@ impl MockBackend {
             events: broadcast::channel(256).0,
             levels: watch::channel(Levels::SILENT).0,
             meter: Mutex::new(None),
+            birth: Mutex::new(BirthRoutes::default()),
         }
     }
 
@@ -199,6 +202,11 @@ impl MockBackend {
         st.streams.push(stream.clone());
         self.send(BackendEvent::StreamAdded(stream));
         id
+    }
+
+    /// The last [`BirthRoutes`] the engine sent.
+    pub fn birth_routes(&self) -> BirthRoutes {
+        self.birth.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Sets a stream's own title (e.g. a browser tab's).
@@ -372,6 +380,11 @@ impl AudioBackend for MockBackend {
                 });
             }
         }));
+    }
+
+
+    fn set_birth_routes(&self, routes: BirthRoutes) {
+        *self.birth.lock().unwrap_or_else(|e| e.into_inner()) = routes;
     }
 
 }

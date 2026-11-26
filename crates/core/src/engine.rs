@@ -19,7 +19,7 @@ use tokio::sync::{broadcast, watch};
 use tokio::time::{Duration, Instant};
 use tracing::{debug, info, warn};
 
-use crate::backend::{AudioBackend, BackendError, BackendEvent};
+use crate::backend::{AudioBackend, BackendError, BackendEvent, BirthRoutes};
 use crate::model::{
     AppId, Device, DeviceId, INTERNAL_DEVICE_PREFIX, Levels, MediaAction, SavedRoute, Stream, StreamId, clamp_level,
     title_key,
@@ -67,6 +67,8 @@ struct State {
     pins: HashMap<StreamId, Vec<DeviceId>>,
     /// Pins of streams that just ended, waiting for the stream that replaces them.
     ended_pins: Vec<EndedPin>,
+    /// The last [`BirthRoutes`] sent to the backend.
+    birth: BirthRoutes,
 }
 
 /// A pinned stream that ended. Browsers replace a tab's audio stream when the
@@ -140,6 +142,33 @@ impl State {
                 self.ended_pins.iter().position(|p| same_app(p) && now.duration_since(p.ended) < PIN_HANDOVER)
             })?;
         Some(self.ended_pins.remove(i).devices)
+    }
+
+    /// Where new streams should start (see [`BirthRoutes`]): the same rules
+    /// the engine applies when a stream appears, worked out in advance.
+    fn birth_routes(&self) -> BirthRoutes {
+        let now = Instant::now();
+        let place = |devices: &[DeviceId]| {
+            let live = self.connected_only(devices);
+            if live.is_empty() { self.live_fallback(None).map(|f| vec![f]) } else { Some(live) }
+        };
+        let mut b = BirthRoutes::default();
+        for p in self.ended_pins.iter().filter(|p| now.duration_since(p.ended) < PIN_KEEP) {
+            let Some(devices) = place(&p.devices) else { continue };
+            if let Some(title) = &p.title {
+                b.titles.push((p.app_id.clone(), title.clone(), devices.clone()));
+            }
+            let until = p.ended + PIN_HANDOVER;
+            if now < until {
+                b.handovers.push((p.app_id.clone(), devices, until.into_std()));
+            }
+        }
+        for route in self.routes.values() {
+            if let Some(devices) = place(&route.device_ids) {
+                b.apps.push((route.app_id.clone(), devices));
+            }
+        }
+        b
     }
 
     /// Updates a stream's `pinned` flag and tells clients.
@@ -348,6 +377,7 @@ impl Engine {
                 Ok(ev) => {
                     let actions = self.on_backend_event(ev);
                     self.run_actions(actions).await;
+                    self.push_birth_routes();
                 }
                 Err(broadcast::error::RecvError::Lagged(n)) => {
                     warn!(missed = n, "engine lagged behind backend events; resyncing");
@@ -697,6 +727,31 @@ impl Engine {
 
     /// Runs a client command. `Auth` and `CreatePairing` belong to the API layer.
     pub async fn handle(&self, command: Command) -> EngineResult<()> {
+        let result = self.handle_inner(command).await;
+        self.push_birth_routes();
+        result
+    }
+
+    /// Boom Box is quitting: lets the backend give back what it borrowed.
+    pub async fn shutdown(&self) {
+        self.inner.backend.shutdown().await;
+    }
+
+    /// Tells the backend where new streams should start, when that changed.
+    fn push_birth_routes(&self) {
+        let routes = {
+            let mut st = self.state();
+            let routes = st.birth_routes();
+            if routes == st.birth {
+                return;
+            }
+            st.birth = routes.clone();
+            routes
+        };
+        self.inner.backend.set_birth_routes(routes);
+    }
+
+    async fn handle_inner(&self, command: Command) -> EngineResult<()> {
         match command {
             Command::Auth { .. } => Err(EngineError::NotEngineCommand("auth")),
             Command::CreatePairing {} => Err(EngineError::NotEngineCommand("create_pairing")),

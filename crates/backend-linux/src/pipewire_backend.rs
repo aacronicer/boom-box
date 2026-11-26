@@ -245,6 +245,21 @@ impl AudioBackend for PipeWireBackend {
         Some(self.levels.clone())
     }
 
+    async fn shutdown(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.send(Cmd::Shutdown(tx)).is_ok()
+            && tokio::time::timeout(Duration::from_secs(1), rx).await.is_err()
+        {
+            warn!("PipeWire did not confirm the shutdown within 1 s");
+        }
+    }
+
+    fn set_birth_routes(&self, routes: boombox_core::backend::BirthRoutes) {
+        if self.send(Cmd::BirthRoutes(routes)).is_err() {
+            warn!("cannot update where new streams start: PipeWire thread is gone");
+        }
+    }
+
     fn set_metering(&self, on: bool) {
         if self.send(Cmd::Metering(on)).is_err() {
             warn!("cannot switch level metering: PipeWire thread is gone");
