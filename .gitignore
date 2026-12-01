@@ -6,3 +6,6 @@ dist/
 .env.*
 .DS_Store
 /.claude/settings.local.json
+
+# Local instructions for Claude Code (kept on disk, not in the repo)
+/CLAUDE.md

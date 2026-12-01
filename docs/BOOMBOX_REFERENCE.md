@@ -148,7 +148,6 @@ boom-box/
   .github/workflows/
     ci.yml          tests on push/PR, DCO sign-off check on PRs
     release.yml     Linux packages for x86_64 + ARM64 on a `v*` tag, drafts the GitHub release
-  CLAUDE.md         instructions for Claude Code
   LICENSE           Apache 2.0
   NOTICE
   TRADEMARKS.md
