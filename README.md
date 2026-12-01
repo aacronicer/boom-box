@@ -47,13 +47,13 @@ Needs PipeWire 0.3.65 or newer with WirePlumber, the default on current
 distros. Each [release](https://github.com/aacronicer/boom-box/releases) has
 packages for x86_64 and ARM64 (aarch64):
 
-| Distro | File | Install |
-| --- | --- | --- |
-| Debian 12+, Ubuntu 23.04+, Pop!_OS, Mint | `boom-box_<ver>_amd64.deb` / `_arm64.deb` | `sudo apt install ./boom-box_<ver>_amd64.deb` |
-| Fedora 37+, openSUSE Tumbleweed | `boom-box-<ver>-1.x86_64.rpm` / `.aarch64.rpm` | `sudo dnf install ./boom-box-<ver>-1.x86_64.rpm` |
-| Arch, Manjaro, EndeavourOS | AUR `boom-box-bin` (recipe in `packaging/aur/`) | `makepkg -si` in that folder |
-| Any other distro | `boom-box_<ver>_amd64.AppImage` / `_aarch64.AppImage` | `chmod +x` it and run it |
-| No screen (Raspberry Pi, media PC) | `boomboxd-<ver>-linux-<arch>.tar.gz` | unpack, run `./boomboxd --pair`; a systemd user service is inside |
+| Distro                                    | File                                                  | Install                                                           |
+| ----------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------- |
+| Debian 12+, Ubuntu 23.04+, Pop!\_OS, Mint | `boom-box_<ver>_amd64.deb` / `_arm64.deb`             | `sudo apt install ./boom-box_<ver>_amd64.deb`                     |
+| Fedora 37+, openSUSE Tumbleweed           | `boom-box-<ver>-1.x86_64.rpm` / `.aarch64.rpm`        | `sudo dnf install ./boom-box-<ver>-1.x86_64.rpm`                  |
+| Arch, Manjaro, EndeavourOS                | AUR `boom-box-bin` (recipe in `packaging/aur/`)       | `makepkg -si` in that folder                                      |
+| Any other distro                          | `boom-box_<ver>_amd64.AppImage` / `_aarch64.AppImage` | `chmod +x` it and run it                                          |
+| No screen (Raspberry Pi, media PC)        | `boomboxd-<ver>-linux-<arch>.tar.gz`                  | unpack, run `./boomboxd --pair`; a systemd user service is inside |
 
 Open **Boom Box** from your app menu. Closing the window keeps it running in the
 tray; the tray menu can start it with your computer.
@@ -65,8 +65,8 @@ Windows 10 (version 2004 or later) or Windows 11. From the
 `boom-box_<ver>_x64-setup.exe` (installs for your user, no admin needed), or use
 the `.msi` for managed installs.
 
-The beta isn't code-signed yet: Windows SmartScreen shows *"Windows protected
-your PC"*. Choose **More info → Run anyway**. On PCs with **Smart App Control**
+The beta isn't code-signed yet: Windows SmartScreen shows _"Windows protected
+your PC"_. Choose **More info → Run anyway**. On PCs with **Smart App Control**
 turned on, Windows blocks unsigned apps entirely until signing is in place.
 
 ### Phone remote
@@ -111,9 +111,9 @@ Requirements: Rust (stable), [Bun](https://bun.sh), and:
 
 - **Linux:** PipeWire with WirePlumber, `libpipewire-0.3-dev`, `clang`,
   `libclang-dev`, and for the desktop app `libwebkit2gtk-4.1-dev libgtk-3-dev
-  libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`.
-- **Windows:** Visual Studio 2022 Build Tools with *Desktop development with
-  C++*. See *Windows development* in the reference doc.
+libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`.
+- **Windows:** Visual Studio 2022 Build Tools with _Desktop development with
+  C++_. See _Windows development_ in the reference doc.
 
 ```sh
 bun install
@@ -140,4 +140,4 @@ license; see [`TRADEMARKS.md`](TRADEMARKS.md).
 
 ---
 
-Built by [@aacronicer](https://github.com/aacronicer) with [Claude](https://www.anthropic.com/claude).
+Built by [@aacronicer](https://github.com/aacronicer) with [Claude]
