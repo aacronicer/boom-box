@@ -32,6 +32,35 @@ const MAIN_WINDOW: &str = "main";
 /// in the system browser, never inside the app window.
 const OWNER: &str = "aacronicer";
 
+/// The window's HTTP caches (WebKitGTK on Linux, WebView2 on Windows), under
+/// the app's local data folder. Saved settings live elsewhere and are kept.
+const WEB_CACHES: &[&str] = &["WebKitCache", "EBWebView/Default/Cache", "EBWebView/Default/Code Cache"];
+
+/// Versions before 0.10.1 served the UI without cache headers, and the window
+/// kept showing a cached old page after an update. Empty the window's HTTP
+/// cache once whenever the app's version changes.
+fn clear_web_cache_after_update(app: &AppHandle) {
+    let Ok(dir) = app.path().app_local_data_dir() else { return };
+    let marker = dir.join("web-cache-version");
+    let version = app.package_info().version.to_string();
+    if std::fs::read_to_string(&marker).is_ok_and(|v| v.trim() == version) {
+        return;
+    }
+    for cache in WEB_CACHES {
+        let path = dir.join(cache);
+        if path.exists() {
+            match std::fs::remove_dir_all(&path) {
+                Ok(()) => info!(path = %path.display(), "cleared the window's cache after an update"),
+                Err(e) => warn!(path = %path.display(), "could not clear the window's cache: {e}"),
+            }
+        }
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    if let Err(e) = std::fs::write(&marker, &version) {
+        warn!("could not record the cache version: {e}");
+    }
+}
+
 /// `https://github.com/aacronicer` or a page under it.
 fn is_allowed_link(url: &Url) -> bool {
     url.scheme() == "https"
@@ -116,6 +145,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app, false)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![HIDDEN_ARG])))
         .setup(|app| {
+            clear_web_cache_after_update(app.handle());
             let start_hidden = std::env::args().any(|a| a == HIDDEN_ARG);
             let web_dir = bundled_web_dir(app.handle());
             match tauri::async_runtime::block_on(start_or_attach(web_dir)) {

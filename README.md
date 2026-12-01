@@ -7,7 +7,7 @@ the TV, at the same time. Or one app on several speakers at once, in sync.
 Boom Box remembers where each app goes and puts it back there next time.
 
 ![Beta](https://img.shields.io/badge/status-beta-ff5a36)
-![Version 0.10.0](https://img.shields.io/badge/version-0.10.0-informational)
+![Version 0.10.1](https://img.shields.io/badge/version-0.10.1-informational)
 ![Linux first](https://img.shields.io/badge/Linux-first-2ea44f)
 ![Windows 10 · 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078d4)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)

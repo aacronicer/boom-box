@@ -171,3 +171,29 @@ async fn placeholder_without_ui() {
     let resp = http(h.addr, "GET", "/", None).await;
     assert!(resp.body.contains("not been built"));
 }
+
+/// Browsers must re-check the page itself after an update (the desktop
+/// window kept an old page otherwise), but may keep hashed assets for good.
+#[tokio::test]
+async fn the_page_is_always_rechecked_and_hashed_assets_are_kept() {
+    let web = TempDir::new("cache");
+    std::fs::create_dir_all(web.path().join("assets")).unwrap();
+    std::fs::write(web.path().join("index.html"), "<!doctype html><p>boombox app</p>").unwrap();
+    std::fs::write(web.path().join("assets/index-2ibwnWqT.js"), "console.log(1)").unwrap();
+    std::fs::write(web.path().join("manifest.webmanifest"), "{}").unwrap();
+    let h = start_with(Options { web_dir: Some(web.path().to_owned()), ..Default::default() }).await;
+    let cache = |r: &HttpResponse| {
+        r.headers.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("cache-control:").map(|v| v.trim().to_owned()))
+    };
+
+    for page in ["/", "/index.html", "/pair?code=x", "/manifest.webmanifest"] {
+        let r = http(h.addr, "GET", page, None).await;
+        assert_eq!(r.status, 200, "{page}");
+        assert_eq!(cache(&r).as_deref(), Some("no-cache"), "{page}");
+    }
+    let r = http(h.addr, "GET", "/assets/index-2ibwnWqT.js", None).await;
+    assert_eq!(cache(&r).as_deref(), Some("public, max-age=31536000, immutable"));
+    // A route that says how to cache itself keeps its own header.
+    let r = http(h.addr, "POST", "/pair", Some(r#"{"code":"nope","name":"x"}"#)).await;
+    assert_ne!(cache(&r).as_deref(), Some("public, max-age=31536000, immutable"));
+}

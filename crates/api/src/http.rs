@@ -87,6 +87,7 @@ pub(crate) fn router(
                 .route("/pair", pair.fallback_service(spa.clone()))
                 .fallback_service(spa)
                 .with_state(state)
+                .layer(axum::middleware::from_fn(cache_headers))
         }
         None => api_routes
             .route("/pair", pair.fallback(ui_missing))
@@ -232,6 +233,27 @@ async fn pair_request_status_handler(
         Outcome::Gone => PairRequestStatus::Expired,
     };
     ([(header::CACHE_CONTROL, "no-store")], Json(status)).into_response()
+}
+
+/// How long browsers may keep a file of the web UI. Built assets have a
+/// content hash in their name (`/assets/index-2ibwnWqT.js`), so they can be
+/// kept for good; everything else (the page itself, the manifest, icons, the
+/// service worker) is checked every time, so an update shows up at once.
+/// Without this, browsers guess from Last-Modified and keep showing an old page
+/// after an update (found in the desktop window's cache).
+pub(crate) fn cache_policy(path: &str) -> &'static str {
+    if path.starts_with("/assets/") { "public, max-age=31536000, immutable" } else { "no-cache" }
+}
+
+/// Adds [`cache_policy`] to responses that don't say how to cache themselves.
+async fn cache_headers(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let policy = cache_policy(request.uri().path());
+    let mut response = next.run(request).await;
+    response
+        .headers_mut()
+        .entry(header::CACHE_CONTROL)
+        .or_insert(header::HeaderValue::from_static(policy));
+    response
 }
 
 const UI_MISSING_PAGE: &str = r#"<!doctype html>
