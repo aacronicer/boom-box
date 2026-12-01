@@ -85,7 +85,12 @@ jobs:
              target/release/bundle/appimage/*.AppImage target/release/bundle/headless/*.tar.gz dist/
           # No spaces in download names: "Boom Box_0.5.4_amd64.deb" -> "boom-box_0.5.4_amd64.deb".
           cd dist
-          for f in *; do mv "$f" "$(printf '%s' "$f" | sed 's/^Boom Box/boom-box/; s/ /-/g')"; done
+          # Only files whose name changes: mv onto itself fails (the headless
+          # tarball's name is already clean).
+          for f in *; do
+            n=$(printf '%s' "$f" | sed 's/^Boom Box/boom-box/; s/ /-/g')
+            [ "$n" = "$f" ] || mv -- "$f" "$n"
+          done
           ls -la
 
       - name: The AppImage uses the system's PipeWire
@@ -140,7 +145,12 @@ jobs:
           mkdir dist
           cp target/release/bundle/nsis/*.exe target/release/bundle/msi/*.msi dist/
           cd dist
-          for f in *; do mv "$f" "$(printf '%s' "$f" | sed 's/^Boom Box/boom-box/; s/ /-/g')"; done
+          # Only files whose name changes: mv onto itself fails (the headless
+          # tarball's name is already clean).
+          for f in *; do
+            n=$(printf '%s' "$f" | sed 's/^Boom Box/boom-box/; s/ /-/g')
+            [ "$n" = "$f" ] || mv -- "$f" "$n"
+          done
           ls -la
 
       - uses: actions/upload-artifact@v4
