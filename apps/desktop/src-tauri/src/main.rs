@@ -27,6 +27,32 @@ use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 const MAIN_WINDOW: &str = "main";
+
+/// The only outside pages Boom Box links to (the "Built by" tag): they open
+/// in the system browser, never inside the app window.
+const OWNER: &str = "aacronicer";
+
+/// `https://github.com/aacronicer` or a page under it.
+fn is_allowed_link(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("github.com")
+        && url.path().trim_end_matches('/').split('/').nth(1) == Some(OWNER)
+}
+
+/// Opens an allowed link in the user's browser.
+fn open_in_browser(url: &Url) {
+    #[cfg(target_os = "linux")]
+    let opened = std::process::Command::new("xdg-open").arg(url.as_str()).spawn();
+    #[cfg(target_os = "windows")]
+    let opened = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url.as_str()]).spawn();
+    #[cfg(target_os = "macos")]
+    let opened = std::process::Command::new("open").arg(url.as_str()).spawn();
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    let opened: std::io::Result<std::process::Child> = Err(std::io::ErrorKind::Unsupported.into());
+    if let Err(e) = opened {
+        warn!(%url, "could not open the browser: {e}");
+    }
+}
 /// Passed by the autostart entry: start in the tray without opening the window.
 const HIDDEN_ARG: &str = "--hidden";
 
@@ -215,13 +241,26 @@ fn show_main(app: &AppHandle, pair: bool) {
         .inner_size(1120.0, 760.0)
         .min_inner_size(380.0, 560.0)
         .center()
-        // Stay on the core's own pages; anything else opens nowhere.
+        // Stay on the core's own pages. The few allowed outside links open
+        // in the system browser; anything else opens nowhere.
         .on_navigation(move |target| {
             let allowed = target.origin() == origin;
             if !allowed {
-                warn!(url = %target, "blocked navigation away from Boom Box");
+                if is_allowed_link(target) {
+                    open_in_browser(target);
+                } else {
+                    warn!(url = %target, "blocked navigation away from Boom Box");
+                }
             }
             allowed
+        })
+        .on_new_window(|target, _features| {
+            if is_allowed_link(&target) {
+                open_in_browser(&target);
+            } else {
+                warn!(url = %target, "blocked a new window");
+            }
+            tauri::webview::NewWindowResponse::Deny
         })
         .build();
     match built {
@@ -331,4 +370,22 @@ fn percent_encode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_owners_github_opens_outside() {
+        let ok = |u: &str| is_allowed_link(&Url::parse(u).unwrap());
+        assert!(ok("https://github.com/aacronicer"));
+        assert!(ok("https://github.com/aacronicer/"));
+        assert!(ok("https://github.com/aacronicer/boom-box"));
+        assert!(!ok("https://github.com/aacronicerX"));
+        assert!(!ok("http://github.com/aacronicer"));
+        assert!(!ok("https://github.com.evil.example/aacronicer"));
+        assert!(!ok("https://example.com/aacronicer"));
+        assert!(!ok("file:///etc/passwd"));
+    }
 }

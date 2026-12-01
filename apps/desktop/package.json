@@ -13,5 +13,11 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.6"
-  }
+  },
+  "homepage": "https://github.com/aacronicer/boom-box",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aacronicer/boom-box.git"
+  },
+  "author": "Aacronicer (https://github.com/aacronicer)"
 }

@@ -10,5 +10,11 @@
   "scripts": {
     "generate": "cd ../.. && rm -rf packages/protocol/src/generated && cargo test -p boombox-core export_bindings && cd packages/protocol && bun run index",
     "index": "bun scripts/gen-index.ts"
-  }
+  },
+  "homepage": "https://github.com/aacronicer/boom-box",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aacronicer/boom-box.git"
+  },
+  "author": "Aacronicer (https://github.com/aacronicer)"
 }

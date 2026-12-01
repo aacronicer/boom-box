@@ -52,6 +52,8 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 ## Anatomy
 
 - **Handle:** chrome bar with two mounts above the body. Decorative.
+- **Beta sticker:** a small red-orange sticker, slightly askew, next to the name plate: `BETA` over the version (`v0.10.0`, from the build). Visible at every width; it goes away at 1.0.
+- **Maker's plate:** at the foot of the case, `BUILT BY @aacronicer ↗`, a link to the author's GitHub (a new tab on phones and browsers; the system browser from the desktop app, which allows only that address). At least 44 px tall.
 - **Radio band (top of the body):** badge on the left; the **dial window** in the middle — a glass strip with an FM scale (88–108) and a red pointer, showing the server name and status (`ON AIR` lamp when connected, blinking when reconnecting); the **PAIR PHONE** piano key on the right.
 - **Speakers:** on wide screens (≥ 1024 px) two grille cabinets stand left and right of the console, as tall as it: a tweeter over a big woofer at the top and a second woofer at the bottom. On narrower screens a woofer flanks each VU meter in one grille strip at the top, and a plain grille strip closes off the bottom. A driver's chrome rim is 5% of its own width.
 - **VU meters:** two analogue needle meters (L/R) on a recessed meter bridge at the top of the console, with a `STEREO` lamp between them that lights while anything plays. The needles show the live output level of each side (see Motion). Still decorative for accessibility: they carry no information a screen reader needs.

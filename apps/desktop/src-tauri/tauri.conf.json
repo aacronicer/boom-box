@@ -63,6 +63,9 @@
       "appimage": {
         "bundleMediaFramework": false
       }
-    }
+    },
+    "publisher": "Aacronicer",
+    "copyright": "Copyright 2026 The Boom Box Authors. Licensed under the Apache License 2.0.",
+    "homepage": "https://github.com/aacronicer/boom-box"
   }
 }

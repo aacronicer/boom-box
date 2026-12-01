@@ -5,6 +5,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { decorPaused } from "../lib/decor";
+import { AUTHOR, STAGE, versionLabel } from "../lib/release";
 import { needleAngle, subscribeLevels } from "../lib/levels";
 
 /** Chrome carry handle with two mounts, sitting on top of the case. */
@@ -164,15 +165,52 @@ export function VuMeters({ live }: { live: boolean }) {
 export function Badge({ small = false }: { small?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col items-start gap-1.5">
-      <span
-        className={`chrome inline-block rounded-[4px] border border-black/60 font-legend leading-none font-bold tracking-[0.04em] uppercase italic shadow-[0_2px_3px_rgba(0,0,0,0.5)] ${
-          small ? "px-2 py-1 text-[18px]" : "px-2.5 py-1.5 text-[22px]"
-        }`}
-      >
-        Boom Box
-      </span>
+      <div className="flex items-center gap-2">
+        <span
+          className={`chrome inline-block rounded-[4px] border border-black/60 font-legend leading-none font-bold tracking-[0.04em] uppercase italic shadow-[0_2px_3px_rgba(0,0,0,0.5)] ${
+            small ? "px-2 py-1 text-[18px]" : "px-2.5 py-1.5 text-[22px]"
+          }`}
+        >
+          Boom Box
+        </span>
+        <BetaSticker />
+      </div>
       <span className="legend hidden text-[10px] text-body-ink opacity-80 sm:block">Stereo radio cassette · BBX-1</span>
     </div>
+  );
+}
+
+/** A sticker on the case: this is a beta, and which version. */
+function BetaSticker() {
+  const version = versionLabel();
+  return (
+    <span
+      className="inline-flex -rotate-3 flex-col items-center rounded-[3px] bg-accent px-1.5 py-0.5 leading-none text-black shadow-[0_1px_2px_rgba(0,0,0,0.5)]"
+      title={`${STAGE} ${version}: things may change or break`}
+    >
+      <span className="font-legend text-[11px] font-bold tracking-[0.14em] uppercase">{STAGE}</span>
+      <span className="font-mono text-[9px]">{version}</span>
+    </span>
+  );
+}
+
+/** The maker's plate at the foot of the case: who built Boom Box. */
+export function MakerPlate() {
+  return (
+    <a
+      href={AUTHOR.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="mx-auto flex min-h-11 w-fit items-center gap-2 rounded-[4px] px-3 text-body-ink opacity-85 hover:opacity-100"
+      title={`${AUTHOR.url} (opens in your browser)`}
+    >
+      <span className="legend text-[11px]">Built by</span>
+      <span className="font-mono text-[12px] underline decoration-1 underline-offset-2">@{AUTHOR.handle}</span>
+      <span aria-hidden="true" className="text-[12px]">
+        ↗
+      </span>
+      <span className="sr-only">(GitHub, opens in a new window)</span>
+    </a>
   );
 }
 
@@ -252,6 +290,9 @@ export function BoomboxShell({ top, children }: { top: ReactNode; children: Reac
           <div className="hidden lg:block">
             <Speaker />
           </div>
+        </div>
+        <div className="mt-3 lg:mt-4">
+          <MakerPlate />
         </div>
       </div>
     </div>
