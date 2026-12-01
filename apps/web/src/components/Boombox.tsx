@@ -194,14 +194,23 @@ function BetaSticker() {
   );
 }
 
-/** The maker's plate at the foot of the case: who built Boom Box. */
+/** The maker's plate at the foot of the case: who built Boom Box, and with what. */
 export function MakerPlate() {
+  return (
+    <div className="mx-auto flex w-fit flex-wrap items-center justify-center gap-x-1 text-body-ink">
+      <MakerLink />
+      <span className="legend min-h-11 content-center text-[11px] opacity-85">· With Claude</span>
+    </div>
+  );
+}
+
+function MakerLink() {
   return (
     <a
       href={AUTHOR.url}
       target="_blank"
       rel="noopener noreferrer"
-      className="mx-auto flex min-h-11 w-fit items-center gap-2 rounded-[4px] px-3 text-body-ink opacity-85 hover:opacity-100"
+      className="flex min-h-11 items-center gap-2 rounded-[4px] pr-1 pl-3 opacity-85 hover:opacity-100"
       title={`${AUTHOR.url} (opens in your browser)`}
     >
       <span className="legend text-[11px]">Built by</span>
