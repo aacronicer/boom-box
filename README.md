@@ -41,6 +41,31 @@ Boom Box remembers where each app goes and puts it back there next time.
 
 ## Install
 
+### One line
+
+**Linux** (any distro, x86_64 or ARM64), in a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/aacronicer/boom-box/main/install.sh | sh
+```
+
+**Windows 10 / 11**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/aacronicer/boom-box/main/install.ps1 | iex
+```
+
+Both fetch the newest release, check it against the release's `SHA256SUMS`, and
+install it the way your system expects. On Linux that means the `.deb` or `.rpm`
+(asking for your password once), or else the AppImage with an app-menu entry.
+On Windows it's the per-user setup, with no admin rights needed. You can
+[read the scripts](install.sh) before running them. Linux options go after
+`sh -s --`, for example `| sh -s -- --headless` for the core alone as a
+background service, or `--version 0.10.2`, or `--dry-run`. macOS isn't
+supported yet.
+
+Or download a package yourself:
+
 ### Linux
 
 Needs PipeWire 0.3.65 or newer with WirePlumber, the default on current

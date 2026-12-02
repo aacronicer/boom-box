@@ -44,6 +44,41 @@ jobs:
       - name: Rust
         run: cargo test --workspace --locked
 
+  installers:
+    name: Install scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # shellcheck comes with the runner image. install.sh is POSIX sh: it runs
+      # as `curl ... | sh`, which is dash on Debian and Ubuntu.
+      - name: shellcheck
+        run: |
+          shellcheck --shell=sh install.sh
+          shellcheck packaging/linux/build-headless.sh
+          dash -n install.sh && bash -n install.sh
+
+  installers-windows:
+    name: Install script (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Both shells people paste `irm ... | iex` into.
+      - name: install.ps1 parses in PowerShell 7
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+
+      - name: install.ps1 parses in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+
   dco:
     name: DCO sign-off
     if: github.event_name == 'pull_request'

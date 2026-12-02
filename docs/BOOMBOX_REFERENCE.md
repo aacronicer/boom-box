@@ -111,7 +111,7 @@ Rust on the native side, TypeScript on the UI side; one UI codebase serves the d
 | Player mode | mpv (JSON IPC) + yt-dlp sidecar | Same on every OS; any format or URL |
 | Phone as speaker | Opus over WebRTC (webrtc-rs) | Low-latency audio to the phone |
 | Relay (later) | Cloudflare Workers + Durable Objects | No port forwarding; Tailscale as a stopgap |
-| Shipping | GitHub Actions (`.github/workflows/release.yml`) | Linux: .deb, .rpm, AppImage and a headless `boomboxd` tarball for x86_64 + ARM64, built in a Debian 12 container (glibc 2.36, PipeWire 0.3.65 = the oldest supported base); AUR recipe in `packaging/aur`. Later: .msi, .dmg |
+| Shipping | GitHub Actions (`.github/workflows/release.yml`) | Linux: .deb, .rpm, AppImage and a headless `boomboxd` tarball for x86_64 + ARM64, built in a Debian 12 container (glibc 2.36, PipeWire 0.3.65 = the oldest supported base); AUR recipe in `packaging/aur`. Windows: NSIS setup + .msi. One-line installers (`install.sh` for `curl … \| sh`, `install.ps1` for `irm … \| iex`) pick the right file from the newest release and check `SHA256SUMS`. Later: .dmg |
 
 ### OS backends
 
@@ -146,8 +146,10 @@ boom-box/
     linux/          headless tarball build + `boomboxd.service` (systemd user unit)
     aur/            Arch Linux PKGBUILD (`boom-box-bin`, repackages the release .deb)
   .github/workflows/
-    ci.yml          tests on push/PR, DCO sign-off check on PRs
-    release.yml     Linux packages for x86_64 + ARM64 on a `v*` tag, drafts the GitHub release
+    ci.yml          tests on push/PR, install-script checks (shellcheck, PowerShell parse), DCO sign-off check on PRs
+    release.yml     Linux packages for x86_64 + ARM64 and the Windows installers on a `v*` tag, drafts the GitHub release
+  install.sh        one-line Linux installer: picks .deb / .rpm / AppImage / headless from the newest release, checks SHA256SUMS
+  install.ps1       one-line Windows installer: the per-user setup from the newest release, checked against SHA256SUMS
   LICENSE           Apache 2.0
   NOTICE
   TRADEMARKS.md
@@ -393,7 +395,7 @@ Not yet verified or built on Windows:
 
 - **Later: reconnect doesn't bring the sound back.** Fallback on disconnect works. On reconnect (Bluetooth headset, 2026-11-26) the engine re-routes Firefox, the backend re-pins it (clear + set when the stale pin already names the device, once more after 1.5 s), Windows then reports Firefox's only active session on the headset and the UI shows it there, yet the sound stays on the fallback until the user re-picks the device. Separately, a fallback move right around a disconnect failed with `E_INVALIDARG` ("The parameter is incorrect") from `SetPersistedDefaultAudioEndpoint`; pinning to the same device works otherwise. Ideas: on `E_INVALIDARG` clear the app's setting and retry; after a reconnect wait for the Bluetooth link to settle, then bounce the app to another device and back to make it reopen its audio; check Windows' own Volume mixer and `examples/sessions.rs` while stuck.
 - Bluetooth adapter grouping (`Device.bluetooth_adapter` is `None`; most PCs have one radio).
-- The desktop app on Windows: builds, and both installers are produced (`tauri.windows.conf.json` adds the `nsis` + `msi` targets and `icon.ico`; the NSIS installer installs per user, no admin). Installing, the window, tray, close-to-tray and autostart not yet checked by hand. Release workflow and signing for Windows not done.
+- The desktop app on Windows: builds, and both installers are produced (`tauri.windows.conf.json` adds the `nsis` + `msi` targets and `icon.ico`; the NSIS installer installs per user, no admin). Installing, the window, tray, close-to-tray and autostart not yet checked by hand. The release workflow builds both installers (the Windows job may fail without blocking the Linux release); `install.ps1` installs the setup silently (`/S`). Signing not done.
 - Firewall for phones (`firewall.rs`): status is read over COM (`INetFwPolicy2`, ~30 ms, no admin): off for the profiles in use → no firewall; else the enabled inbound rules for TCP on the core's port and this program decide, a block rule winning (Windows adds one for the program when someone answers *Cancel* to its first "allow this app?" prompt), else the profile's default action. Rules scoped to a Store package, a service or an account (`INetFwRule3` `LocalAppPackageId` / `LocalUserOwner` / `LocalUserAuthorizedList`, `ServiceName`) look like "any program" but don't cover Boom Box and are skipped; without that, Windows' own Store-app rules made every program look allowed. *Allow phones* runs one elevated `cmd /c netsh …` (UAC): deletes the rule named *Boom Box phone remote* and every inbound rule for this program, then adds an allow rule for the program on the core's TCP port, `remoteip=localsubnet`, for the network profiles in use. Status verified on the dev machine (blocked by default on a Private network); the UAC flow and a phone connecting are not yet verified.
 - Apps that open a fixed device instead of following their default won't move until they reopen audio (Windows limitation, same as the Settings page).
 - Other apps that capture an app's audio (OBS, Discord screen share, Boom Box's own lab tool) show up as streams of their own: their loopback capture appears as a session on the target's output.
