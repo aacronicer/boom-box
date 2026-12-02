@@ -142,11 +142,13 @@ boom-box/
   docs/
     BOOMBOX_REFERENCE.md   this file
     DESIGN.md              visual design: the app as an 80s boom box; tokens, anatomy, controls
+  site/             the website (GitHub Pages, https://aacronicer.github.io/boom-box/): static page drawn like the app; `site/build.sh` adds the app's fonts, screenshots and icons
   packaging/
     linux/          headless tarball build + `boomboxd.service` (systemd user unit)
     aur/            Arch Linux PKGBUILD (`boom-box-bin`, repackages the release .deb)
   .github/workflows/
     ci.yml          tests on push/PR, install-script checks (shellcheck, PowerShell parse), DCO sign-off check on PRs
+    pages.yml       builds `site/` and deploys it to GitHub Pages on site changes and on each published release
     release.yml     Linux packages for x86_64 + ARM64 and the Windows installers on a `v*` tag, drafts the GitHub release
   install.sh        one-line Linux installer: picks .deb / .rpm / AppImage / headless from the newest release, checks SHA256SUMS
   install.ps1       one-line Windows installer: the per-user setup from the newest release, checked against SHA256SUMS

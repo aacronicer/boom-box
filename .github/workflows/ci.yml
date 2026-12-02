@@ -55,7 +55,7 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck --shell=sh install.sh
-          shellcheck packaging/linux/build-headless.sh
+          shellcheck packaging/linux/build-headless.sh site/build.sh
           dash -n install.sh && bash -n install.sh
 
   installers-windows:

@@ -18,6 +18,8 @@ Boom Box remembers where each app goes and puts it back there next time.
   <img src="docs/images/boombox-phone.png" alt="The Boom Box phone remote" width="22%">
 </p>
 
+**Website:** [aacronicer.github.io/boom-box](https://aacronicer.github.io/boom-box/)
+
 > **Beta.** Boom Box works day to day on Linux and Windows, but things may still
 > change or break between versions. Please [report what you find](https://github.com/aacronicer/boom-box/issues).
 

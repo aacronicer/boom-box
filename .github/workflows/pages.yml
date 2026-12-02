@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+# The website on GitHub Pages (https://aacronicer.github.io/boom-box/), from
+# site/. Rebuilt when the site changes and when a release is published, so the
+# download links always point at the newest published release.
+#
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - docs/images/**
+      - apps/web/public/icon.svg
+      - apps/web/public/apple-touch-icon.png
+      - .github/workflows/pages.yml
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      # For the fonts the app bundles (@fontsource), which the site uses too.
+      - run: bun install --frozen-lockfile
+
+      - name: Site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: site/build.sh _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

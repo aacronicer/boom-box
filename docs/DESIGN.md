@@ -79,6 +79,10 @@ All fonts are bundled (`@fontsource`, OFL/Apache), never loaded from a CDN.
 - **Lamps:** small round lamps; colour is never the only signal (text equivalents for connected/offline/playing/on).
 - **Focus:** 2 px `--accent` ring, always visible.
 
+## Website
+
+`site/` (GitHub Pages) is drawn as the same boom box: handle, case, the radio band with the name plate and BETA sticker, speaker cabinets either side of the console (a grille strip on narrow screens), and the dial window showing the tagline. The install panel picks the visitor's OS with piano keys (a tablist) and shows the one-line command in display glass with a COPY main key. Features are cassettes with hand-written labels; the maker's plate closes the case. Same tokens, fonts (copied from the app's `@fontsource` packages, never a CDN), 44 px targets, AA contrast, and no sideways scroll from 360 px; checked in both finishes.
+
 ## Phone remote
 
 - **Pair phone dialog** (desktop): under the title, a Wi-Fi note (*the phone must be on the same Wi-Fi*; a red one if the computer has no network at all); if a firewall blocks or may block phones, a red note with **ALLOW PHONES ON THIS NETWORK** (desktop window only; the OS asks for the password); after a phone pairs, a green note *“iPhone · Safari is paired”* and a fresh code for its home-screen app.

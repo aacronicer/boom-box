@@ -1,0 +1,255 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The Boom Box website (GitHub Pages). Built by site/build.sh, which fills in {{VERSION}}. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boom Box: every app on its own speaker</title>
+  <meta name="description" content="Free, open-source app for Linux and Windows that sends each app's sound to the speaker you choose, controlled from your desktop or your phone.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#cfd0cc" media="(prefers-color-scheme: light)">
+  <link rel="canonical" href="https://aacronicer.github.io/boom-box/">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Boom Box: every app on its own speaker">
+  <meta property="og:description" content="Spotify on the Bluetooth speaker, a video on your headphones, a game on the TV, at the same time. Free and open source, for Linux and Windows.">
+  <meta property="og:url" content="https://aacronicer.github.io/boom-box/">
+  <meta property="og:image" content="https://aacronicer.github.io/boom-box/images/boombox-desktop.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+  <a class="skip key" href="#install">Skip to install</a>
+
+  <div class="wrap">
+    <div class="handle" aria-hidden="true"><span class="grip"></span><span class="mount l"></span><span class="mount r"></span></div>
+
+    <div class="chassis">
+      <!-- Radio band: name plate, sticker, links. -->
+      <header class="band">
+        <div class="badge">
+          <div class="plate-row">
+            <span class="plate chrome">Boom Box</span>
+            <span class="sticker" title="Beta: things may change or break between versions"><b>Beta</b><span>v{{VERSION}}</span></span>
+          </div>
+          <span class="legend model">Stereo radio cassette · BBX-1</span>
+        </div>
+        <nav class="topnav" aria-label="Site">
+          <a class="key" href="#download">Download</a>
+          <a class="key" href="https://github.com/aacronicer/boom-box">GitHub</a>
+        </nav>
+      </header>
+
+      <!-- Speakers either side of the console; a grille strip on narrow screens. -->
+      <div class="grille-strip well grille" aria-hidden="true"><span class="driver"></span><span class="driver"></span></div>
+
+      <div class="front">
+        <div class="cabinet well grille" aria-hidden="true">
+          <span class="driver tweeter"></span><span class="driver"></span><span class="driver"></span>
+        </div>
+
+        <main class="console">
+          <div class="dial vfd-glass" aria-hidden="true">
+            <div class="dial-scale"><span>88</span><span>92</span><span>96</span><span>100</span><span>104</span><span>108</span></div>
+            <div class="dial-ticks"></div>
+            <div class="dial-text vfd">Every app · its own speaker</div>
+            <div class="dial-pointer"></div>
+          </div>
+
+          <section class="well hero" aria-labelledby="title">
+            <h1 id="title">Send each app's sound to the speaker you choose.</h1>
+            <p class="lede">
+              Spotify on the Bluetooth speaker, a YouTube video on your headphones, a game on the TV,
+              all at the same time. Or one app on several speakers at once, in sync. Boom Box remembers
+              where each app goes, and your phone is the remote.
+            </p>
+            <p class="facts legend">Free &amp; open source · Linux first · Windows 10 / 11 · No account, no cloud</p>
+          </section>
+
+          <section id="install" class="well install" aria-labelledby="install-title">
+            <h2 id="install-title" class="legend panel-legend">Install in one line</h2>
+
+            <div class="tabs keybank" role="tablist" aria-label="Your computer">
+              <button class="key" role="tab" id="tab-linux" aria-controls="os-linux" aria-selected="true">Linux</button>
+              <button class="key" role="tab" id="tab-windows" aria-controls="os-windows" aria-selected="false" tabindex="-1">Windows</button>
+              <button class="key" role="tab" id="tab-mac" aria-controls="os-mac" aria-selected="false" tabindex="-1">macOS</button>
+            </div>
+
+            <div class="os" id="os-linux" role="tabpanel" aria-labelledby="tab-linux">
+              <h3 class="os-name legend">Linux</h3>
+              <p>Any distro, x86_64 or ARM64. Paste this in a terminal:</p>
+              <div class="cmd">
+                <code class="vfd-glass vfd" id="cmd-linux">curl -fsSL https://raw.githubusercontent.com/aacronicer/boom-box/main/install.sh | sh</code>
+                <button class="key key-main copy" data-copy="cmd-linux">Copy</button>
+              </div>
+              <p class="small">
+                It picks the <code>.deb</code> (Debian, Ubuntu, Pop!_OS, Mint) or <code>.rpm</code> (Fedora,
+                openSUSE) and asks for your password once, or installs the AppImage with an app-menu entry
+                (Arch and the rest). Needs PipeWire with WirePlumber, the default on current distros.
+                For the core alone as a background service (a Raspberry Pi, a media PC), end the command with
+                <code>| sh -s -- --headless</code>.
+              </p>
+            </div>
+
+            <div class="os" id="os-windows" role="tabpanel" aria-labelledby="tab-windows">
+              <h3 class="os-name legend">Windows</h3>
+              <p>Windows 10 (2004 or later) or 11. Paste this in PowerShell:</p>
+              <div class="cmd">
+                <code class="vfd-glass vfd" id="cmd-windows">irm https://raw.githubusercontent.com/aacronicer/boom-box/main/install.ps1 | iex</code>
+                <button class="key key-main copy" data-copy="cmd-windows">Copy</button>
+              </div>
+              <p class="small">
+                Installs for your user, no admin rights needed. The beta isn't code-signed yet: if you
+                download the setup yourself, SmartScreen asks you to confirm (<em>More info → Run anyway</em>),
+                and PCs with Smart App Control turned on block it until signing is in place.
+              </p>
+            </div>
+
+            <div class="os" id="os-mac" role="tabpanel" aria-labelledby="tab-mac">
+              <h3 class="os-name legend">macOS</h3>
+              <p class="vfd-glass vfd soon">Not yet. macOS is on the roadmap.</p>
+              <p class="small">
+                Watch the <a href="https://github.com/aacronicer/boom-box">GitHub repository</a>
+                (<em>Watch → Custom → Releases</em>) to hear when it lands.
+              </p>
+            </div>
+
+            <p class="small checked">
+              Both scripts download the newest release from GitHub and check it against the release's
+              <code>SHA256SUMS</code> before installing. Read them first if you like:
+              <a href="https://github.com/aacronicer/boom-box/blob/main/install.sh">install.sh</a>,
+              <a href="https://github.com/aacronicer/boom-box/blob/main/install.ps1">install.ps1</a>.
+            </p>
+            <p class="small phone-note" hidden>
+              On a phone? Boom Box runs on your computer; your phone becomes its remote once it's installed there.
+            </p>
+            <p class="status" role="status" aria-live="polite"></p>
+          </section>
+        </main>
+
+        <div class="cabinet well grille" aria-hidden="true">
+          <span class="driver tweeter"></span><span class="driver"></span><span class="driver"></span>
+        </div>
+      </div>
+
+      <!-- Below the front: what it looks like, what it does, files, how it works. -->
+      <section class="well shots" aria-labelledby="shots-title">
+        <h2 id="shots-title" class="legend panel-legend">On the desktop and on your phone</h2>
+        <div class="shots-row">
+          <figure>
+            <img src="images/boombox-desktop.png" width="1440" height="1000" loading="lazy"
+                 alt="Boom Box on the desktop: an 80s boom box with VU meters, a twin cassette deck of playing apps and the speakers they play on">
+          </figure>
+          <figure class="phone">
+            <img src="images/boombox-phone.png" width="780" height="1688" loading="lazy"
+                 alt="The Boom Box phone remote">
+          </figure>
+        </div>
+      </section>
+
+      <section class="well features" aria-labelledby="features-title">
+        <h2 id="features-title" class="legend panel-legend">What it does</h2>
+        <ul class="tapes">
+          <li class="tape"><span class="legend side">Side A · 01</span><h3>Every app on its own speaker</h3>
+            <p>Drag a cassette onto a speaker, or press Route and pick one. Boom Box remembers the choice per app.</p></li>
+          <li class="tape"><span class="legend side">Side A · 02</span><h3>Several speakers at once</h3>
+            <p>One app on Bluetooth, wired, USB and HDMI together, kept in sync. If one disconnects, the others keep playing.</p></li>
+          <li class="tape"><span class="legend side">Side A · 03</span><h3>Browser tabs apart</h3>
+            <p>On Linux, two YouTube tabs can play on two speakers, and a playlist stays put from song to song.</p></li>
+          <li class="tape"><span class="legend side">Side B · 01</span><h3>Fallback and restore</h3>
+            <p>When a speaker drops out, its apps move to the fallback you picked, and come back when it reconnects.</p></li>
+          <li class="tape"><span class="legend side">Side B · 02</span><h3>Your phone is the remote</h3>
+            <p>Scan a QR code or press Allow on the computer. No account and no cloud: it all stays on your network.</p></li>
+          <li class="tape"><span class="legend side">Side B · 03</span><h3>Now playing and media keys</h3>
+            <p>Track info, play/pause and skip for apps that publish them, per-app and per-speaker volume, and real VU meters.</p></li>
+        </ul>
+      </section>
+
+      <section id="download" class="well downloads" aria-labelledby="download-title">
+        <h2 id="download-title" class="legend panel-legend">Download v{{VERSION}}</h2>
+        <p class="small">Prefer to pick the file yourself? These are the files of the newest release; <a href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/SHA256SUMS">SHA256SUMS</a> lists their checksums.</p>
+        <div class="table">
+          <div class="row">
+            <span class="what"><b>Debian, Ubuntu, Pop!_OS, Mint</b><span>Debian 12+, Ubuntu 23.04+</span></span>
+            <span class="files">
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boom-box_{{VERSION}}_amd64.deb">.deb x86_64</a>
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boom-box_{{VERSION}}_arm64.deb">.deb ARM64</a>
+            </span>
+          </div>
+          <div class="row">
+            <span class="what"><b>Fedora, openSUSE</b><span>Fedora 37+, Tumbleweed</span></span>
+            <span class="files">
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boom-box-{{VERSION}}-1.x86_64.rpm">.rpm x86_64</a>
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boom-box-{{VERSION}}-1.aarch64.rpm">.rpm ARM64</a>
+            </span>
+          </div>
+          <div class="row">
+            <span class="what"><b>Any other distro</b><span>AppImage; Arch users can also use the AUR recipe</span></span>
+            <span class="files">
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boom-box_{{VERSION}}_amd64.AppImage">AppImage x86_64</a>
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boom-box_{{VERSION}}_aarch64.AppImage">AppImage ARM64</a>
+            </span>
+          </div>
+          <div class="row">
+            <span class="what"><b>No screen</b><span>Raspberry Pi, media PC: the core alone, with a systemd user service</span></span>
+            <span class="files">
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boomboxd-{{VERSION}}-linux-x86_64.tar.gz">.tar.gz x86_64</a>
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boomboxd-{{VERSION}}-linux-aarch64.tar.gz">.tar.gz ARM64</a>
+            </span>
+          </div>
+          <div class="row">
+            <span class="what"><b>Windows 10 / 11</b><span>Setup installs for your user; MSI for managed installs</span></span>
+            <span class="files">
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boom-box_{{VERSION}}_x64-setup.exe">Setup .exe</a>
+              <a class="key" href="https://github.com/aacronicer/boom-box/releases/download/v{{VERSION}}/boom-box_{{VERSION}}_x64_en-US.msi">.msi</a>
+            </span>
+          </div>
+        </div>
+        <p class="small">Older versions and release notes: <a href="https://github.com/aacronicer/boom-box/releases">all releases</a>.</p>
+      </section>
+
+      <div class="duo">
+        <section class="well prose" aria-labelledby="how-title">
+          <h2 id="how-title" class="legend panel-legend">How it works</h2>
+          <p>
+            One small core, written in Rust, owns all the routing and remembers your choices. It talks to
+            the operating system's own sound system (PipeWire on Linux, the per-app audio policy on
+            Windows) and serves the interface: the desktop window and the phone remote are both just
+            clients of it. Nothing leaves your network.
+          </p>
+          <p><a href="https://github.com/aacronicer/boom-box/blob/main/docs/BOOMBOX_REFERENCE.md">Architecture and roadmap →</a></p>
+        </section>
+
+        <section class="well prose" aria-labelledby="status-title">
+          <h2 id="status-title" class="legend panel-legend">Beta: what to expect</h2>
+          <ul>
+            <li><b>Linux</b> is the main platform. <b>Windows</b> has the same features except per-tab browser routing.</li>
+            <li>Browsers offer media keys for one tab at a time.</li>
+            <li>Things may still change or break between versions. <a href="https://github.com/aacronicer/boom-box/issues">Report what you find</a>.</li>
+          </ul>
+        </section>
+      </div>
+
+      <footer class="foot">
+        <div class="maker">
+          <a class="legend maker-link" href="https://github.com/aacronicer">Built by @aacronicer <span aria-hidden="true">↗</span></a>
+          <span class="legend">· With Claude</span>
+        </div>
+        <p class="fine">
+          Free and open-source software under the
+          <a href="https://github.com/aacronicer/boom-box/blob/main/LICENSE">Apache License 2.0</a>.
+          The “Boom Box” name and logo aren't covered by the license; see
+          <a href="https://github.com/aacronicer/boom-box/blob/main/TRADEMARKS.md">TRADEMARKS.md</a>.
+        </p>
+      </footer>
+    </div>
+  </div>
+
+  <script src="main.js"></script>
+</body>
+</html>
